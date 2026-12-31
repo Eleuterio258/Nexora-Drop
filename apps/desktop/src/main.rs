@@ -24,16 +24,6 @@ enum Page {
     Transfers,
 }
 
-impl Page {
-    fn title(self) -> &'static str {
-        match self {
-            Self::Send => "Enviar ficheiros",
-            Self::Receive => "Receber ficheiros",
-            Self::Transfers => "Transferências",
-        }
-    }
-}
-
 struct FileEntry {
     path: PathBuf,
     name: String,
@@ -178,7 +168,10 @@ impl DesktopApp {
         ui.label("O dispositivo ficará disponível para receber quando o serviço de descoberta e transporte estiver activo.");
         ui.add_space(16.0);
         ui.label("Estado do receptor");
-        ui.colored_label(egui::Color32::YELLOW, "A aguardar implementação do transporte P2P");
+        ui.colored_label(
+            egui::Color32::YELLOW,
+            "A aguardar implementação do transporte P2P",
+        );
     }
 
     fn render_transfers_page(&self, ui: &mut egui::Ui) {
@@ -219,13 +212,22 @@ impl eframe::App for DesktopApp {
                 ui.add_space(12.0);
                 ui.strong("ESPAÇO DE TRABALHO");
                 ui.add_space(8.0);
-                if ui.selectable_label(self.page == Page::Send, "↗  Enviar").clicked() {
+                if ui
+                    .selectable_label(self.page == Page::Send, "↗  Enviar")
+                    .clicked()
+                {
                     self.page = Page::Send;
                 }
-                if ui.selectable_label(self.page == Page::Receive, "↙  Receber").clicked() {
+                if ui
+                    .selectable_label(self.page == Page::Receive, "↙  Receber")
+                    .clicked()
+                {
                     self.page = Page::Receive;
                 }
-                if ui.selectable_label(self.page == Page::Transfers, "⇄  Transferências").clicked() {
+                if ui
+                    .selectable_label(self.page == Page::Transfers, "⇄  Transferências")
+                    .clicked()
+                {
                     self.page = Page::Transfers;
                 }
 
