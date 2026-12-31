@@ -7,6 +7,9 @@ pub fn inspect_file(path: impl AsRef<Path>) -> Result<(u64, String)> {
     Ok((metadata.len(), digest))
 }
 
-pub fn copy_file(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> Result<chunk_manager::CopyReport> {
+pub fn copy_file(
+    source: impl AsRef<Path>,
+    destination: impl AsRef<Path>,
+) -> Result<chunk_manager::CopyReport> {
     transfer_engine::transfer_local(source, destination)
 }
