@@ -96,6 +96,17 @@ cargo run -p drop_core --bin nexora-drop -- inspect ./example.bin
 cargo run -p drop_core --bin nexora-drop -- copy ./example.bin ./received.bin
 ```
 
+## Download Android APK from GitHub Actions
+
+The **Android APK** workflow builds a release APK when changes affecting the mobile app or shared Rust code are pushed to `main`. It can also be started manually:
+
+1. Open the repository's **Actions** tab.
+2. Select **Android APK** and click **Run workflow** (or open the latest successful run started by a push).
+3. Open the completed run and download the `nexora-drop-android-apk-...` artifact from **Artifacts**.
+4. Extract the downloaded ZIP; it contains `app-release.apk`.
+
+The workflow generates the Android project files in its temporary CI workspace because the Android runner is not yet committed to this repository. The artifact is the current Flutter mobile UI scaffold: file picking, QR pairing and transfer operations are not yet connected to the Rust Core, so it is not yet a feature-complete mobile client. The artifact is retained by GitHub Actions for 30 days.
+
 ## Generate Flutter Mobile bindings
 
 From the repository root:
