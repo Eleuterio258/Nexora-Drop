@@ -1,0 +1,48 @@
+name: Publish existing Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-existing-android-apk.yml"
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    name: Attach validated APK to GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download previously validated APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: nexora-drop-android-apk-1
+          path: release-artifact
+          repository: Eleuterio258/Nexora-Drop
+          run-id: 52978207972
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk_path="$(find release-artifact -type f -name 'app-release.apk' -print -quit)"
+          test -n "$apk_path"
+          test -s "$apk_path"
+          cp "$apk_path" "Nexora-Drop-Android-v0.1.0-alpha.1.apk"
+          sha256sum "Nexora-Drop-Android-v0.1.0-alpha.1.apk"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0-alpha.1
+          target_commitish: ${{ github.sha }}
+          name: Nexora Drop v0.1.0-alpha.1
+          body: |
+            Initial Android preview build of Nexora Drop.
+
+            This APK contains the current Flutter mobile UI scaffold. File picking, QR pairing and the transfer workflow are not yet connected to the Rust Core.
+          prerelease: true
+          files: Nexora-Drop-Android-v0.1.0-alpha.1.apk
