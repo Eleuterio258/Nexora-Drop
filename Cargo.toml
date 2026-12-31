@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "apps/desktop",
   "crates/protocol",
   "crates/chunk_manager",
   "crates/crypto_engine",
@@ -14,12 +15,13 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-rust-version = "1.78"
+rust-version = "1.95"
 
 [workspace.dependencies]
 anyhow = "1"
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
+eframe = "=0.38.1"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
