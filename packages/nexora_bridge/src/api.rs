@@ -13,8 +13,7 @@ pub fn inspect_file(path: String) -> Result<FileInspection, String> {
 
 #[frb]
 pub fn copy_file(source: String, destination: String) -> Result<CopyResult, String> {
-    let report =
-        drop_core::copy_file(source, destination).map_err(|error| error.to_string())?;
+    let report = drop_core::copy_file(source, destination).map_err(|error| error.to_string())?;
 
     Ok(CopyResult {
         bytes_copied: report.bytes_copied,
