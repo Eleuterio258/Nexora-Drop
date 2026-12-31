@@ -1,0 +1,75 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/flutter_app/**"
+      - "packages/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "flutter_rust_bridge.yaml"
+      - ".github/workflows/android-apk.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/flutter_app/**"
+      - "packages/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "flutter_rust_bridge.yaml"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build Android release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # The Android runner has not yet been committed to the mobile scaffold.
+      # Generate it in the CI workspace so the workflow can produce an APK now.
+      - name: Generate Android project
+        working-directory: apps/flutter_app
+        run: flutter create --platforms=android --org com.e258tech --project-name nexora_drop .
+
+      - name: Install Flutter dependencies
+        working-directory: apps/flutter_app
+        run: flutter pub get
+
+      - name: Build release APK
+        working-directory: apps/flutter_app
+        run: flutter build apk --release
+
+      - name: Verify APK
+        run: test -s apps/flutter_app/build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Upload APK artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexora-drop-android-apk-${{ github.run_number }}
+          path: apps/flutter_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
