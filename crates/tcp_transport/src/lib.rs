@@ -519,19 +519,30 @@ mod tests {
             send_file(address, sender_source, &sender_code, sender_events).await
         });
 
-        let incoming = loop {
-            match event_rx.recv().await.unwrap() {
-                TransferEvent::IncomingOffer(offer) => break offer,
-                TransferEvent::ListenerStarted { .. }
-                | TransferEvent::Progress { .. }
-                | TransferEvent::Completed { .. }
-                | TransferEvent::Failed { .. } => {}
+        let incoming = timeout(Duration::from_secs(20), async {
+            loop {
+                match event_rx.recv().await.unwrap() {
+                    TransferEvent::IncomingOffer(offer) => break offer,
+                    TransferEvent::Failed { message } => {
+                        panic!("transfer failed before offer approval: {message}");
+                    }
+                    TransferEvent::ListenerStarted { .. }
+                    | TransferEvent::Progress { .. }
+                    | TransferEvent::Completed { .. } => {}
+                }
             }
-        };
+        })
+        .await
+        .expect("timed out waiting for the incoming offer");
+
         assert_eq!(incoming.offer.file_name, "hello.txt");
         incoming.decision.send(true).unwrap();
 
-        sender.await.unwrap().unwrap();
+        timeout(Duration::from_secs(20), sender)
+            .await
+            .expect("timed out waiting for the sender")
+            .unwrap()
+            .unwrap();
         server.abort();
 
         let received = fs::read(destination.join("hello.txt")).await.unwrap();
