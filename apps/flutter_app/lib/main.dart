@@ -1,55 +1,59 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-void main() => runApp(const NexoraDropApp());
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import 'core/client.dart';
+import 'platform/files.dart';
+import 'platform/rtc.dart';
+import 'platform/settings.dart';
+import 'ui/home.dart';
+import 'ui/theme.dart';
+
+Future<void> main() async {
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(['Gabarito'], await rootBundle.loadString('assets/fonts/OFL.txt'));
+  });
+  final view = binding.platformDispatcher.views.first;
+  final settings = await Settings.load();
+  final client = DropClient(
+    profile: settings.profile(tablet: view.physicalSize.shortestSide / view.devicePixelRatio >= 600),
+    store: await openStore(),
+    directFactory: RtcChannel.new,
+    // O ecrã apagado suspende a app a meio da transferência.
+    onBusy: (busy) => unawaited(WakelockPlus.toggle(enable: busy)),
+  );
+  await settings.saveProfile(client.profile);
+  unawaited(client.open(_webPage));
+  final server = settings.server;
+  if (server != null) client.useServer(server);
+  runApp(NexoraDropApp(client: client, settings: settings));
+}
+
+/// Página para quem não tem a app. Vai para `assets/web` com `npm run build:mobile`.
+Future<Uint8List?> _webPage(String path) async {
+  try {
+    final data = await rootBundle.load('assets/web/$path');
+    return Uint8List.sublistView(data);
+  } on FlutterError {
+    return null;
+  }
+}
 
 class NexoraDropApp extends StatelessWidget {
-  const NexoraDropApp({super.key});
+  final DropClient client;
+  final Settings settings;
+  const NexoraDropApp({super.key, required this.client, required this.settings});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Nexora Drop',
-        theme: ThemeData(colorSchemeSeed: const Color(0xFF2563EB), useMaterial3: true),
-        home: const HomePage(),
-      );
-}
-
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Nexora Drop')),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.devices_rounded, size: 76),
-                  const SizedBox(height: 20),
-                  Text('Send files. Simply.', style: Theme.of(context).textTheme.headlineMedium),
-                  const SizedBox(height: 8),
-                  const Text('Connect devices and transfer files securely.'),
-                  const SizedBox(height: 28),
-                  FilledButton.icon(
-                    onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('File picking will be enabled in the next MVP phase.')),
-                    ),
-                    icon: const Icon(Icons.upload_file),
-                    label: const Text('Select files'),
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: () {},
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('Connect with QR code'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
+    title: 'Nexora Drop',
+    debugShowCheckedModeBanner: false,
+    theme: nexoraTheme(Brightness.light),
+    darkTheme: nexoraTheme(Brightness.dark),
+    home: HomePage(client: client, settings: settings),
+  );
 }

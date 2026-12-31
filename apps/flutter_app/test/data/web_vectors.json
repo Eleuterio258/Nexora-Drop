@@ -1,0 +1,68 @@
+{
+ "sid": "000102030405060708090a0b0c0d0e0f",
+ "a": {
+  "secret": "0707070707070707070707070707070707070707070707070707070707070707",
+  "pub": "13be4feaeaf204c7fd3358fc9c00721881d174278128227ec674f37f7fe97b6d"
+ },
+ "b": {
+  "secret": "0909090909090909090909090909090909090909090909090909090909090909",
+  "pub": "57db4b359f23ae5e146e4e2512056704722506348c150c14753d0c933d04d421"
+ },
+ "commit": "884db237e17fd05e81adb16f453184b3445b6d53a788a7ba7ec3197276a33038",
+ "send": "7e4ed6ba4c32e7b3c8a26431deaac3bf8714823c003a1814804357a84d48d53b",
+ "receive": "dbdc0f5ff8c9e6f591d0973913ed370e57472c40b2a99f6884e725f813215e8a",
+ "words": [
+  "amigo",
+  "areia",
+  "azul",
+  "copo"
+ ],
+ "sealed": [
+  "fffca24748088fc6acc4a209aca226016a23674b44850faa4dfe1bfee9e0532c03946bff3861",
+  "9faf4cdcce52f9d0bd16ff15c1ed280922b26d77cee5826e4931b9c34d43bd2ac8a83e2f83ab4f1897de0e817347c8773643f5bef776bd3eb0dd489116fe81dc68737a669f5dc06abb2ff349a2a601c070c4c1af0d61c699209edc1e740fcafb9e07c573369c35fd1c473af4db7dc36c29faee7a7f75f40f3e"
+ ],
+ "blake3": {
+  "0": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+  "1": "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213",
+  "63": "e9bc37a594daad83be9470df7f7b3798297c3d834ce80ba85d6e207627b7db7b",
+  "64": "4eed7141ea4a5cd4b788606bd23f46e212af9cacebacdc7d1f4c6dc7f2511b98",
+  "65": "de1e5fa0be70df6d2be8fffd0e99ceaa8eb6e8c93a63f2d8d1c30ecb6b263dee",
+  "1023": "10108970eeda3eb932baac1428c7a2163b0e924c9a9e25b35bba72b28f70bd11",
+  "1024": "42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7",
+  "1025": "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444",
+  "2048": "e776b6028c7cd22a4d0ba182a8bf62205d2ef576467e838ed6f2529b85fba24a",
+  "2049": "5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030",
+  "3072": "b98cb0ff3623be03326b373de6b9095218513e64f1ee2edd2525c7ad1e5cffd2",
+  "5120": "9cadc15fed8b5d854562b26a9536d9707cadeda9b143978f319ab34230535833",
+  "8193": "bab6c09cb8ce8cf459261398d2e7aef35700bf488116ceb94a36d0f5f1b7bc3b",
+  "31744": "62b6960e1a44bcc1eb1a611a8d6235b6b4b78f32e7abc4fb4c6cdcce94895c47",
+  "102400": "bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085"
+ },
+ "paths": {
+  "../../etc/passwd": "etc/passwd",
+  "C:\\Windows\\a.txt": "C_/Windows/a.txt",
+  "/..//.": "ficheiro",
+  "con.txt": "_con.txt",
+  "férias/praia.jpg": "férias/praia.jpg",
+  " x . ": "x",
+  "a/b/../c?.txt": "a/b/c_.txt"
+ },
+ "numbered": [
+  [
+   "foto.jpg",
+   "foto (2).jpg"
+  ],
+  [
+   "a.b/c",
+   "a.b/c (2)"
+  ],
+  [
+   "x/y.tar.gz",
+   "x/y.tar (2).gz"
+  ],
+  [
+   ".env",
+   ".env (2)"
+  ]
+ ]
+}

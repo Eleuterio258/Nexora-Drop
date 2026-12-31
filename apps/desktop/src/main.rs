@@ -1,20 +1,15 @@
+// Sem janela de consola no Windows, excepto ao desenvolver.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod devices;
+mod settings;
+mod theme;
+
 use eframe::egui;
 use std::{collections::HashMap, net::SocketAddr, path::PathBuf};
 use tcp_transport::{IncomingTransferOffer, TransferDirection, TransferEvent, DEFAULT_PORT};
 use tokio::{net::TcpListener, runtime::Runtime, sync::mpsc, task::JoinHandle};
 use uuid::Uuid;
-
-fn detect_lan_ipv4() -> Option<std::net::Ipv4Addr> {
-    // UDP connect selects the operating system's outbound interface without sending a packet.
-    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("192.0.2.1:9").ok()?;
-    match socket.local_addr().ok()?.ip() {
-        std::net::IpAddr::V4(address) if !address.is_loopback() && !address.is_unspecified() => {
-            Some(address)
-        }
-        _ => None,
-    }
-}
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -22,19 +17,35 @@ fn main() -> eframe::Result {
             .with_title("Nexora Drop")
             .with_inner_size([1180.0, 800.0])
             .with_min_inner_size([900.0, 640.0])
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+                    .expect("ícone incluído na compilação"),
+            )
             .with_drag_and_drop(true),
         ..Default::default()
     };
 
-    eframe::run_native(
+    let result = eframe::run_native(
         "Nexora Drop",
         options,
         Box::new(|creation_context| Ok(Box::new(DesktopApp::new(creation_context)))),
-    )
+    );
+    if let Err(error) = &result {
+        // Sem consola, esta é a única forma de a pessoa saber porque nada apareceu.
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Nexora Drop")
+            .set_description(format!(
+                "Não foi possível abrir a janela. Actualize o controlador da placa gráfica e tente de novo.\n\n{error}"
+            ))
+            .show();
+    }
+    result
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
+    Devices,
     Send,
     Receive,
     Transfers,
@@ -58,6 +69,7 @@ struct TransferRow {
 }
 
 struct DesktopApp {
+    devices: devices::DevicesPage,
     page: Page,
     files: Vec<FileEntry>,
     status: String,
@@ -78,7 +90,7 @@ struct DesktopApp {
 
 impl DesktopApp {
     fn new(creation_context: &eframe::CreationContext<'_>) -> Self {
-        creation_context.egui_ctx.set_visuals(egui::Visuals::dark());
+        theme::install(&creation_context.egui_ctx);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -86,7 +98,8 @@ impl DesktopApp {
         let (event_tx, event_rx) = mpsc::unbounded_channel();
 
         Self {
-            page: Page::Send,
+            devices: devices::DevicesPage::new(&creation_context.egui_ctx, &runtime),
+            page: Page::Devices,
             files: Vec::new(),
             status: "Pronto para adicionar ficheiros".to_owned(),
             runtime,
@@ -442,7 +455,7 @@ impl DesktopApp {
             if let Some(address) = self.receiver_address {
                 ui.label(format!("Socket de escuta: {address}"));
             }
-            if let Some(address) = detect_lan_ipv4() {
+            if let Some(address) = web_host::lan_address() {
                 ui.label("Endereço para partilhar com o remetente:");
                 ui.code(format!("{address}:{}", self.receive_port));
             } else {
@@ -562,72 +575,78 @@ impl eframe::App for DesktopApp {
                 .map(|file| file.path().to_path_buf())
                 .collect::<Vec<_>>()
         });
-        self.add_files(dropped_paths);
+        if self.page == Page::Devices {
+            self.devices.add(dropped_paths);
+        } else {
+            self.add_files(dropped_paths);
+        }
 
-        egui::Panel::top("nexora_header").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("NEXORA DROP");
-                ui.separator();
-                ui.label("Desktop nativo · 100% Rust");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(if self.receiver_listening {
-                        "Receptor activo"
-                    } else {
-                        "LAN · P2P"
+        egui::Panel::top("nexora_header")
+            .frame(theme::panel(ui, 16, 10))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.heading("Nexora Drop");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.receiver_listening {
+                            ui.label("Receptor activo");
+                        }
                     });
                 });
             });
-        });
 
         egui::Panel::left("nexora_navigation")
             .resizable(false)
-            .default_size(190.0)
+            .default_size(200.0)
+            .frame(theme::panel(ui, 16, 8))
             .show(ui, |ui| {
                 ui.add_space(12.0);
-                ui.strong("ESPAÇO DE TRABALHO");
-                ui.add_space(8.0);
                 if ui
-                    .selectable_label(self.page == Page::Send, "↗  Enviar")
+                    .selectable_label(self.page == Page::Devices, "Dispositivos")
+                    .clicked()
+                {
+                    self.page = Page::Devices;
+                }
+                ui.add_space(20.0);
+                ui.label(theme::soft(ui, "Envio directo por IP"));
+                ui.add_space(4.0);
+                if ui
+                    .selectable_label(self.page == Page::Send, "Enviar")
                     .clicked()
                 {
                     self.page = Page::Send;
                 }
                 if ui
-                    .selectable_label(self.page == Page::Receive, "↙  Receber")
+                    .selectable_label(self.page == Page::Receive, "Receber")
                     .clicked()
                 {
                     self.page = Page::Receive;
                 }
                 if ui
-                    .selectable_label(self.page == Page::Transfers, "⇄  Transferências")
+                    .selectable_label(self.page == Page::Transfers, "Transferências")
                     .clicked()
                 {
                     self.page = Page::Transfers;
                 }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.separator();
-                    ui.small("Nexora Drop 0.2.0");
-                    ui.small("Rust Full Core");
+                    ui.small(concat!("Versão ", env!("CARGO_PKG_VERSION")));
                 });
             });
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.add_space(8.0);
-            match self.page {
+        // Na página de dispositivos, os avisos aparecem na própria página.
+        if self.page != Page::Devices {
+            egui::Panel::bottom("nexora_status").show(ui, |ui| ui.small(&self.status));
+        }
+
+        egui::CentralPanel::default()
+            .frame(theme::panel(ui, 28, 20))
+            .show(ui, |ui| match self.page {
+                Page::Devices => self.devices.show(ui),
                 Page::Send => self.render_send_page(ui),
                 Page::Receive => self.render_receive_page(ui),
                 Page::Transfers => self.render_transfers_page(ui),
-            }
-        });
-
-        egui::Panel::bottom("nexora_status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.small(&self.status);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.small("TCP LAN · AEAD · BLAKE3");
-                });
             });
-        });
+
+        self.devices.show_request(ui.ctx());
     }
 }

@@ -1,0 +1,39 @@
+name: Web CI
+
+on:
+  push:
+    branches: [main]
+    paths: [apps/web/**, crates/web_host/**, crates/web_protocol/**, apps/flutter_app/**, server/**, package.json, package-lock.json, .github/workflows/web-ci.yml]
+  pull_request:
+    branches: [main]
+    paths: [apps/web/**, crates/web_host/**, crates/web_protocol/**, apps/flutter_app/**, server/**, package.json, package-lock.json, .github/workflows/web-ci.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p web_host --example echo
+      - name: Computer and browser
+        run: npm run test:desktop
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Phone with browser and computer
+        run: npm run test:interop

@@ -1,21 +1,31 @@
 # Nexora Drop
 
-Cross-platform file transfer application inspired by AirDrop, with a shared **Rust Full Core**.
+Cross-platform file transfer application inspired by AirDrop: any phone, computer or browser sends files to any other, whatever the operating system. On the same network no server, account or Internet connection is needed.
 
 ## Platform architecture
 
 | Target | UI | Core |
 |---|---|---|
-| Android | Flutter | Rust via flutter_rust_bridge |
-| iOS | Flutter | Rust via flutter_rust_bridge |
+| Android | Flutter | Dart implementation of the web protocol |
+| iOS | Flutter | Dart implementation of the web protocol |
 | Windows | **100% Rust + egui/eframe** | Rust, linked directly |
 | Linux | **100% Rust + egui/eframe** | Rust, linked directly |
 | macOS | **100% Rust + egui/eframe** | Rust, linked directly |
-| Web | TypeScript + Vite PWA | Portable Rust compiled to WASM |
+| Web | React + TypeScript + Vite | TypeScript implementation (X25519, ChaCha20-Poly1305, BLAKE3) |
 
 Desktop is a native Rust application. It does not embed Flutter, Dart, Electron, Tauri, Node.js or a browser runtime.
 
-The Web target uses browser APIs for file access and WebRTC. WASM supplies portable Rust logic; it does not replace browser APIs or enable native FFI in a browser.
+The Web target uses browser APIs for file access and WebRTC, with a small Node.js signaling server. The same protocol is implemented in Rust by `crates/web_protocol`, which lets the desktop application exchange files with browsers.
+
+## Run the web application
+
+```bash
+npm install
+npm run build
+npm start        # http://localhost:8787
+```
+
+See [docs/WEB.md](docs/WEB.md) (Portuguese) for configuration, deployment, security and limits.
 
 ## Workspace
 
@@ -23,7 +33,7 @@ The Web target uses browser APIs for file access and WebRTC. WASM supplies porta
 apps/
   desktop/                 Native Rust desktop application (egui + eframe)
   flutter_app/              Flutter mobile application (Android/iOS only)
-  web/                      TypeScript + Vite PWA (planned)
+  web/                      React + TypeScript + Vite web application
 crates/
   drop_core/                Application facade and CLI
   transfer_engine/          Local transfer orchestration
@@ -32,32 +42,35 @@ crates/
   crypto_engine/            Pairing key derivation and ChaCha20-Poly1305
   session_manager/          Transfer session state
   protocol/                 Wire protocol types
+  web_protocol/             Web/mobile protocol: key agreement, encryption, framing
+  web_host/                 Embedded web server, device discovery and transfer engine
 packages/
   nexora_bridge/            flutter_rust_bridge API for mobile
 server/
-  signaling/                Internet signaling service (planned)
+  signaling/                Signaling and encrypted relay service (Node.js)
   turn/                     TURN deployment configuration (planned)
 docs/                       Technical documentation
 ```
 
 ## Current implementation
 
-- Native Rust desktop shell with egui/eframe.
+- Native Rust desktop application with egui/eframe. A single executable serves the web page on the local network and exchanges files with browsers and with the mobile application. See [apps/desktop/README.md](apps/desktop/README.md).
 - Desktop drag-and-drop file intake and file queue.
 - Rust Core file inspection and BLAKE3 integrity calculation.
 - **Encrypted LAN file transfer over TCP**, with temporary pairing code and explicit receiver approval.
 - Per-transfer key derivation and ChaCha20-Poly1305 authenticated encryption for each chunk.
 - Receiver-side BLAKE3 verification and collision-safe destination naming.
 - Rust CLI for local inspection and chunked local copy.
-- flutter_rust_bridge API surface and Flutter mobile UI scaffold.
+- Flutter mobile application compatible with the web application (WebRTC, QR pairing, encrypted relay).
+- flutter_rust_bridge API surface (not used by the mobile application yet).
 
 The LAN transport is an initial implementation for trusted local networks. It requires the sender to enter the receiver's IP address, TCP port and temporary pairing code. It does not yet provide automatic device discovery, QR pairing, Internet relay, transfer resume or a production-ready release pipeline.
 
 ## Requirements
 
 - Rust stable **1.95 or newer**
-- Flutter stable SDK for Android/iOS mobile development
-- flutter_rust_bridge_codegen 2.x for mobile bindings
+- Flutter 3.50 or newer for Android/iOS mobile development
+- Node.js 22.18 or newer for the web application and its server
 
 On Ubuntu, install desktop build dependencies:
 
@@ -72,6 +85,7 @@ sudo apt-get install -y pkg-config libxcb-render0-dev libxcb-shape0-dev \
 From the repository root:
 
 ```bash
+npm ci && npm run build   # the web page is embedded in the executable
 cargo run -p nexora_drop_desktop
 ```
 
@@ -117,21 +131,11 @@ The **Android APK** workflow builds the release APK when relevant changes are pu
 
 Pushing a version tag beginning with `v` (for example `v0.1.0-alpha.1`) also triggers the build and publishes the APK as a pre-release automatically.
 
-The workflow generates the Android project files in its temporary CI workspace because the Android runner is not yet committed to this repository. The APK is the current Flutter mobile UI scaffold: file picking, QR pairing and transfer operations are not yet connected to the Rust Core, so it is not yet a feature-complete mobile client. GitHub Actions artifacts are retained for 30 days; published Releases remain available until removed.
+The APK is signed with a development key generated on each CI machine, so a new build cannot be installed over a previous one until a release key is configured. GitHub Actions artifacts are retained for 30 days; published Releases remain available until removed.
 
-## Generate Flutter Mobile bindings
+## Mobile application
 
-From the repository root:
-
-```bash
-cargo install flutter_rust_bridge_codegen --version 2.11.1 --locked
-flutter_rust_bridge_codegen generate
-cd apps/flutter_app
-flutter pub get
-flutter run
-```
-
-The Flutter application is for Android and iOS. Do not create or use Flutter Windows, macOS or Linux runners for Nexora Drop Desktop.
+The Flutter app for Android and iOS exchanges files with the web application and with other phones, through the same server and protocol. See [apps/flutter_app/README.md](apps/flutter_app/README.md) (Portuguese) for building, signing and limits. Do not create Flutter Windows, macOS or Linux runners in this repository.
 
 ## Security and networking notes
 
