@@ -12,3 +12,6 @@ path = "src/main.rs"
 [dependencies]
 eframe.workspace = true
 drop_core = { path = "../../crates/drop_core" }
+tcp_transport = { path = "../../crates/tcp_transport" }
+tokio.workspace = true
+uuid.workspace = true
