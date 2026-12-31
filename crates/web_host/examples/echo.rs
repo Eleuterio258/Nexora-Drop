@@ -1,10 +1,17 @@
 //! Aceita tudo e devolve os mesmos ficheiros. Usado por `apps/web/test/desktop.mjs`.
-use std::{collections::HashSet, env, path::PathBuf, time::Duration};
+use std::{
+    collections::HashSet,
+    env,
+    path::PathBuf,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 use web_host::{Command, Host, Settings, Status};
 
 fn main() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
-    let folder = env::temp_dir().join(format!("nexora-echo-{}", std::process::id()));
+    // O número do processo pode repetir-se, e a pasta teria ficheiros de outra vez.
+    let started = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let folder = env::temp_dir().join(format!("nexora-echo-{started}"));
     let port = env::var("PORT").ok().and_then(|p| p.parse().ok());
     let settings = Settings {
         name: "Computador Rust".into(),
