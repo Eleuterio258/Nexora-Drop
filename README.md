@@ -96,16 +96,28 @@ cargo run -p drop_core --bin nexora-drop -- inspect ./example.bin
 cargo run -p drop_core --bin nexora-drop -- copy ./example.bin ./received.bin
 ```
 
-## Download Android APK from GitHub Actions
+## Download Android APK and publish a GitHub Release
 
-The **Android APK** workflow builds a release APK when changes affecting the mobile app or shared Rust code are pushed to `main`. It can also be started manually:
+The **Android APK** workflow builds the release APK when relevant changes are pushed to `main`. It also supports manual builds and can publish the APK in **Releases**.
+
+### Build an APK only
 
 1. Open the repository's **Actions** tab.
-2. Select **Android APK** and click **Run workflow** (or open the latest successful run started by a push).
-3. Open the completed run and download the `nexora-drop-android-apk-...` artifact from **Artifacts**.
-4. Extract the downloaded ZIP; it contains `app-release.apk`.
+2. Select **Android APK** and click **Run workflow**.
+3. Leave **Release version** empty and start the workflow.
+4. Open the completed run and download the `nexora-drop-android-apk-...` artifact from **Artifacts**.
+5. Extract the ZIP; it contains `app-release.apk`.
 
-The workflow generates the Android project files in its temporary CI workspace because the Android runner is not yet committed to this repository. The artifact is the current Flutter mobile UI scaffold: file picking, QR pairing and transfer operations are not yet connected to the Rust Core, so it is not yet a feature-complete mobile client. The artifact is retained by GitHub Actions for 30 days.
+### Publish the APK under Releases
+
+1. Open **Actions → Android APK → Run workflow**.
+2. Enter a version tag under **Release version**, for example `v0.1.0-alpha.1`.
+3. Click **Run workflow**. The workflow builds the APK and publishes a GitHub pre-release with `app-release.apk` attached.
+4. Open the repository's **Releases** page to download the APK directly.
+
+Pushing a version tag beginning with `v` (for example `v0.1.0-alpha.1`) also triggers the build and publishes the APK as a pre-release automatically.
+
+The workflow generates the Android project files in its temporary CI workspace because the Android runner is not yet committed to this repository. The APK is the current Flutter mobile UI scaffold: file picking, QR pairing and transfer operations are not yet connected to the Rust Core, so it is not yet a feature-complete mobile client. GitHub Actions artifacts are retained for 30 days; published Releases remain available until removed.
 
 ## Generate Flutter Mobile bindings
 
