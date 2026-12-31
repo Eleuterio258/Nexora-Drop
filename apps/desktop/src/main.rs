@@ -37,7 +37,6 @@ struct FileEntry {
 }
 
 struct TransferRow {
-    id: Uuid,
     file_name: String,
     transferred: u64,
     total: u64,
@@ -151,7 +150,6 @@ impl DesktopApp {
                     direction,
                 } => {
                     let entry = self.transfers.entry(transfer_id).or_insert(TransferRow {
-                        id: transfer_id,
                         file_name: file_name.clone(),
                         transferred: 0,
                         total,
@@ -171,7 +169,6 @@ impl DesktopApp {
                     direction,
                 } => {
                     let entry = self.transfers.entry(transfer_id).or_insert(TransferRow {
-                        id: transfer_id,
                         file_name: file_name.clone(),
                         transferred: 0,
                         total: 0,
