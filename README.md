@@ -11,11 +11,21 @@ Cross-platform file transfer application inspired by AirDrop, with a shared **Ru
 | Windows | **100% Rust + egui/eframe** | Rust, linked directly |
 | Linux | **100% Rust + egui/eframe** | Rust, linked directly |
 | macOS | **100% Rust + egui/eframe** | Rust, linked directly |
-| Web | TypeScript + Vite PWA | Portable Rust compiled to WASM |
+| Web | React + TypeScript + Vite | TypeScript implementation (X25519, ChaCha20-Poly1305, BLAKE3) |
 
 Desktop is a native Rust application. It does not embed Flutter, Dart, Electron, Tauri, Node.js or a browser runtime.
 
-The Web target uses browser APIs for file access and WebRTC. WASM supplies portable Rust logic; it does not replace browser APIs or enable native FFI in a browser.
+The Web target uses browser APIs for file access and WebRTC, with a small Node.js signaling server. It does not use the Rust crates yet and does not interoperate with the desktop TCP protocol.
+
+## Run the web application
+
+```bash
+npm install
+npm run build
+npm start        # http://localhost:8787
+```
+
+See [docs/WEB.md](docs/WEB.md) (Portuguese) for configuration, deployment, security and limits.
 
 ## Workspace
 
@@ -23,7 +33,7 @@ The Web target uses browser APIs for file access and WebRTC. WASM supplies porta
 apps/
   desktop/                 Native Rust desktop application (egui + eframe)
   flutter_app/              Flutter mobile application (Android/iOS only)
-  web/                      TypeScript + Vite PWA (planned)
+  web/                      React + TypeScript + Vite web application
 crates/
   drop_core/                Application facade and CLI
   transfer_engine/          Local transfer orchestration
@@ -35,7 +45,7 @@ crates/
 packages/
   nexora_bridge/            flutter_rust_bridge API for mobile
 server/
-  signaling/                Internet signaling service (planned)
+  signaling/                Signaling and encrypted relay service (Node.js)
   turn/                     TURN deployment configuration (planned)
 docs/                       Technical documentation
 ```

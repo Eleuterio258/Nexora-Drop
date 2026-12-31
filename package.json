@@ -1,0 +1,16 @@
+{
+  "name": "nexora-drop-web-workspace",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "workspaces": ["apps/web", "server/signaling"],
+  "scripts": {
+    "dev": "concurrently -k -n server,web \"npm:dev -w @nexora/signaling\" \"npm:dev -w @nexora/web\"",
+    "build": "npm run build -w @nexora/web && npm run build -w @nexora/signaling",
+    "start": "npm start -w @nexora/signaling",
+    "typecheck": "npm run typecheck -w @nexora/web && npm run typecheck -w @nexora/signaling",
+    "test": "npm test -w @nexora/signaling && npm test -w @nexora/web",
+    "test:e2e": "npm run test:e2e -w @nexora/web"
+  },
+  "devDependencies": { "concurrently": "^9.0.0" }
+}

@@ -23,7 +23,8 @@ Nexora Drop transfers files between desktop and mobile devices on a local networ
 ### Web — TypeScript + Vite + WASM
 
 - TypeScript owns browser UI, file picker/drop APIs, browser permissions and WebRTC browser integration.
-- Portable Rust logic is compiled to WebAssembly.
+- Current state: protocol and encryption are implemented in TypeScript, using the same ChaCha20-Poly1305 and BLAKE3 algorithms as the core. See [WEB.md](WEB.md).
+- Planned: portable Rust logic compiled to WebAssembly.
 - Browser WebRTC, browser file access and browser storage remain browser APIs accessed through the web adapter.
 - WASM does not provide native FFI or browser APIs by itself.
 
@@ -66,4 +67,4 @@ The native desktop shell uses egui/eframe and links directly to `drop_core` and 
 
 ## Current limitations
 
-Not yet implemented: automatic LAN discovery, QR pairing, cross-Internet transfer, TURN infrastructure, resume after interruption, multi-peer concurrency, mobile-to-desktop integration, web UI and production packaging.
+Not yet implemented in the native applications: automatic LAN discovery, QR pairing, cross-Internet transfer, resume after interruption, multi-peer concurrency, mobile-to-desktop integration and production packaging. The web application covers discovery, QR pairing and Internet transfer between browsers only.

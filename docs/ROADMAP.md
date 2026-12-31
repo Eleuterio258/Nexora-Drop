@@ -27,9 +27,9 @@
 - [ ] Integration tests for wrong pairing code, rejected offers and interrupted transfers
 
 ## MVP 3 — cross-Internet peer-to-peer
-- [ ] WebRTC DataChannel adapter
-- [ ] WebSocket signaling service
-- [ ] ICE/STUN/TURN configuration
+- [x] WebRTC DataChannel adapter (web)
+- [x] WebSocket signaling service
+- [x] ICE/STUN/TURN configuration
 - [ ] Authenticated peer session and replay protection
 - [ ] Backpressure and transfer resume
 - [ ] Multi-peer concurrency and rate limits
@@ -38,9 +38,10 @@
 - [ ] Generate and compile Flutter Rust bindings
 - [ ] Flutter mobile file picker and destination permissions
 - [ ] QR scanning and mobile receiver approval
-- [ ] TypeScript + Vite PWA
+- [x] React + TypeScript + Vite web application
 - [ ] WASM-compatible core subset
-- [ ] Browser WebRTC adapter and browser file APIs
+- [x] Browser WebRTC adapter and browser file APIs
+- [ ] Interoperability between web and native applications
 
 ## MVP 5 — production hardening
 - [ ] Fuzzing and protocol limits
