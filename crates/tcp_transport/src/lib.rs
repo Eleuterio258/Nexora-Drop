@@ -84,7 +84,9 @@ fn validate_file_name(name: &str) -> Result<()> {
         "o nome não pode conter caminhos"
     );
     ensure!(
-        !name.chars().any(|ch| ch.is_control() || "<>:|?*".contains(ch)),
+        !name
+            .chars()
+            .any(|ch| ch.is_control() || "<>:|?*".contains(ch)),
         "o nome contém caracteres não permitidos"
     );
     ensure!(
@@ -98,9 +100,7 @@ fn validate_file_name(name: &str) -> Result<()> {
         .unwrap_or(name)
         .to_ascii_uppercase();
     let reserved = ["CON", "PRN", "AUX", "NUL"];
-    let numbered_reserved = (1..=9).any(|n| {
-        stem == format!("COM{n}") || stem == format!("LPT{n}")
-    });
+    let numbered_reserved = (1..=9).any(|n| stem == format!("COM{n}") || stem == format!("LPT{n}"));
     ensure!(
         !reserved.contains(&stem.as_str()) && !numbered_reserved,
         "nome reservado pelo sistema operativo"
@@ -110,14 +110,16 @@ fn validate_file_name(name: &str) -> Result<()> {
 
 fn validate_offer(offer: &FileOffer) -> Result<()> {
     validate_file_name(&offer.file_name)?;
-    ensure!(offer.file_size <= MAX_FILE_SIZE, "ficheiro excede o limite de 100 GiB");
+    ensure!(
+        offer.file_size <= MAX_FILE_SIZE,
+        "ficheiro excede o limite de 100 GiB"
+    );
     ensure!(
         offer.chunk_size == CHUNK_SIZE as u32,
         "tamanho de bloco não suportado"
     );
     ensure!(
-        offer.blake3_hex.len() == 64
-            && offer.blake3_hex.chars().all(|ch| ch.is_ascii_hexdigit()),
+        offer.blake3_hex.len() == 64 && offer.blake3_hex.chars().all(|ch| ch.is_ascii_hexdigit()),
         "hash BLAKE3 inválido"
     );
     Ok(())
@@ -145,9 +147,17 @@ async fn send_file_inner(
     events: &EventSender,
 ) -> Result<Uuid> {
     let code = normalize_pairing_code(pairing_code)?;
-    let metadata = fs::metadata(source).await.context("não foi possível ler o ficheiro")?;
-    ensure!(metadata.is_file(), "o caminho seleccionado não é um ficheiro");
-    ensure!(metadata.len() <= MAX_FILE_SIZE, "ficheiro excede o limite de 100 GiB");
+    let metadata = fs::metadata(source)
+        .await
+        .context("não foi possível ler o ficheiro")?;
+    ensure!(
+        metadata.is_file(),
+        "o caminho seleccionado não é um ficheiro"
+    );
+    ensure!(
+        metadata.len() <= MAX_FILE_SIZE,
+        "ficheiro excede o limite de 100 GiB"
+    );
 
     let file_name = source
         .file_name()
@@ -172,8 +182,14 @@ async fn send_file_inner(
     let key = crypto_engine::derive_transfer_key(&code, &transfer_id);
     let offer_bytes = serde_json::to_vec(&offer)?;
     let auth_tag = crypto_engine::authenticate_payload(&key, &offer_bytes);
-    let envelope = serde_json::to_vec(&OfferEnvelope { offer: offer.clone(), auth_tag })?;
-    ensure!(envelope.len() <= MAX_HEADER_SIZE as usize, "cabeçalho demasiado grande");
+    let envelope = serde_json::to_vec(&OfferEnvelope {
+        offer: offer.clone(),
+        auth_tag,
+    })?;
+    ensure!(
+        envelope.len() <= MAX_HEADER_SIZE as usize,
+        "cabeçalho demasiado grande"
+    );
 
     let mut stream = TcpStream::connect(address)
         .await
@@ -181,12 +197,18 @@ async fn send_file_inner(
     stream.write_u32(envelope.len() as u32).await?;
     stream.write_all(&envelope).await?;
 
-    match stream.read_u8().await.context("o receptor encerrou a ligação")? {
+    match stream
+        .read_u8()
+        .await
+        .context("o receptor encerrou a ligação")?
+    {
         1 => {}
         _ => bail!("pedido rejeitado ou código de emparelhamento incorrecto"),
     }
 
-    let mut file = File::open(source).await.context("não foi possível abrir o ficheiro")?;
+    let mut file = File::open(source)
+        .await
+        .context("não foi possível abrir o ficheiro")?;
     let mut buffer = vec![0_u8; CHUNK_SIZE];
     let mut transferred = 0_u64;
     let mut chunk_index = 0_u64;
@@ -197,12 +219,8 @@ async fn send_file_inner(
         let count = file.read(&mut buffer[..read_limit]).await?;
         ensure!(count > 0, "o ficheiro foi alterado durante a transferência");
 
-        let encrypted = crypto_engine::encrypt_chunk(
-            &key,
-            &transfer_id,
-            chunk_index,
-            &buffer[..count],
-        )?;
+        let encrypted =
+            crypto_engine::encrypt_chunk(&key, &transfer_id, chunk_index, &buffer[..count])?;
         stream.write_all(&encrypted).await?;
         transferred += count as u64;
         chunk_index += 1;
@@ -222,7 +240,11 @@ async fn send_file_inner(
     );
     stream.flush().await?;
 
-    match stream.read_u8().await.context("não foi possível confirmar a recepção")? {
+    match stream
+        .read_u8()
+        .await
+        .context("não foi possível confirmar a recepção")?
+    {
         1 => {
             let _ = events.send(TransferEvent::Completed {
                 transfer_id,
@@ -251,14 +273,7 @@ pub async fn serve(
 
     loop {
         let (stream, peer) = listener.accept().await?;
-        if let Err(error) = receive_one(
-            stream,
-            &destination_dir,
-            &pairing_code,
-            &events,
-        )
-        .await
-        {
+        if let Err(error) = receive_one(stream, &destination_dir, &pairing_code, &events).await {
             let _ = events.send(TransferEvent::Failed {
                 message: format!("Ligação de {peer} terminada: {error:#}"),
             });
@@ -276,7 +291,10 @@ async fn receive_one(
         .await
         .context("tempo limite à espera do cabeçalho")?
         .context("cabeçalho não recebido")?;
-    ensure!(header_len > 0 && header_len <= MAX_HEADER_SIZE, "tamanho de cabeçalho inválido");
+    ensure!(
+        header_len > 0 && header_len <= MAX_HEADER_SIZE,
+        "tamanho de cabeçalho inválido"
+    );
     let mut header = vec![0_u8; header_len as usize];
     timeout(HANDSHAKE_TIMEOUT, stream.read_exact(&mut header))
         .await
@@ -315,14 +333,8 @@ async fn receive_one(
         ".nexora-{}.part",
         envelope.offer.transfer_id.simple()
     ));
-    let receive_result = receive_chunks(
-        &mut stream,
-        &part_path,
-        &envelope.offer,
-        &key,
-        events,
-    )
-    .await;
+    let receive_result =
+        receive_chunks(&mut stream, &part_path, &envelope.offer, &key, events).await;
 
     let received_hash = match receive_result {
         Ok(hash) => hash,
@@ -421,7 +433,10 @@ async fn create_unique_destination(
     original_name: &str,
 ) -> Result<(PathBuf, File)> {
     let path = Path::new(original_name);
-    let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("ficheiro");
+    let stem = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("ficheiro");
     let extension = path.extension().and_then(|value| value.to_str());
 
     for index in 0..10_000_u32 {
@@ -479,7 +494,9 @@ mod tests {
         fs::create_dir_all(&root).await.unwrap();
 
         let source = root.join("hello.txt");
-        fs::write(&source, b"hello from Nexora Drop over encrypted TCP").await.unwrap();
+        fs::write(&source, b"hello from Nexora Drop over encrypted TCP")
+            .await
+            .unwrap();
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -493,12 +510,7 @@ mod tests {
             event_tx.clone(),
         ));
 
-        let sender = tokio::spawn(send_file(
-            address,
-            source.clone(),
-            &code,
-            event_tx.clone(),
-        ));
+        let sender = tokio::spawn(send_file(address, source.clone(), &code, event_tx.clone()));
 
         let incoming = loop {
             match event_rx.recv().await.unwrap() {
