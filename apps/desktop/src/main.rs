@@ -6,7 +6,8 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title("Nexora Drop")
             .with_inner_size([1120.0, 760.0])
-            .with_min_inner_size([860.0, 600.0]),
+            .with_min_inner_size([860.0, 600.0])
+            .with_drag_and_drop(true),
         ..Default::default()
     };
 
@@ -189,7 +190,7 @@ impl eframe::App for DesktopApp {
                 .raw
                 .dropped_files
                 .iter()
-                .filter_map(|file| file.path.clone())
+                .map(|file| file.path().to_path_buf())
                 .collect::<Vec<_>>()
         });
         self.add_files(dropped_paths);
