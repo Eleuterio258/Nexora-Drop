@@ -216,8 +216,10 @@ async fn send_file_inner(
     while transferred < offer.file_size {
         let remaining = (offer.file_size - transferred) as usize;
         let read_limit = remaining.min(buffer.len());
-        let count = file.read(&mut buffer[..read_limit]).await?;
-        ensure!(count > 0, "o ficheiro foi alterado durante a transferência");
+        file.read_exact(&mut buffer[..read_limit])
+            .await
+            .context("o ficheiro foi alterado durante a transferência")?;
+        let count = read_limit;
 
         let encrypted =
             crypto_engine::encrypt_chunk(&key, &transfer_id, chunk_index, &buffer[..count])?;
