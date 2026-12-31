@@ -13,9 +13,23 @@ pub struct FileOffer {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum TransferMessage {
     Offer(FileOffer),
-    Accept { transfer_id: Uuid },
-    Reject { transfer_id: Uuid, reason: String },
-    Chunk { transfer_id: Uuid, index: u64, bytes: Vec<u8> },
-    Complete { transfer_id: Uuid, blake3_hex: String },
-    Cancel { transfer_id: Uuid },
+    Accept {
+        transfer_id: Uuid,
+    },
+    Reject {
+        transfer_id: Uuid,
+        reason: String,
+    },
+    Chunk {
+        transfer_id: Uuid,
+        index: u64,
+        bytes: Vec<u8>,
+    },
+    Complete {
+        transfer_id: Uuid,
+        blake3_hex: String,
+    },
+    Cancel {
+        transfer_id: Uuid,
+    },
 }
