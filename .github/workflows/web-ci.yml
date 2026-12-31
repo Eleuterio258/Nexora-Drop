@@ -26,15 +26,14 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p web_host --example echo
+      - name: Computer and browser
+        run: npm run test:desktop
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-      - name: Transfers between the mobile application and a browser
+      - name: Phone with browser and computer
         run: npm run test:interop
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Transfers between the Rust engine and a browser
-        run: |
-          cargo build --locked -p web_host --example echo
-          npm run test:desktop

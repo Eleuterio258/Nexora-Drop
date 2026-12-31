@@ -56,6 +56,18 @@ Nexora Drop transfers files between desktop and mobile devices on a local networ
 
 The LAN transport bounds offer size, file size, approval time and idle transfer time. It handles one receiver connection at a time in this MVP. File names are validated to prevent path traversal and platform-reserved names.
 
+## Any device to any device
+
+Every native application (desktop and mobile) embeds the same meeting point as the web server: `crates/web_host` in Rust and `apps/flutter_app/lib/core/hub.dart` in Dart. Applications announce themselves with a UDP broadcast on port 48787 containing a random instance number and a port. When two of them meet, the one with the lower number connects to the other as a device. Devices from all connections form a single list, without duplicates. Each meeting point also serves the web page, so a device without the application joins through its browser.
+
+| | Browser | Phone | Computer |
+|---|---|---|---|
+| Browser | through a phone, computer or server | yes | yes |
+| Phone | yes | yes | yes |
+| Computer | yes | yes | yes |
+
+Different networks need the server described in [WEB.md](WEB.md), used by browsers and by the mobile application.
+
 ## Security boundary
 
 - The pairing code is a temporary 128-bit random credential and must be shared out of band. The UI currently displays it as text; QR pairing will replace manual entry.

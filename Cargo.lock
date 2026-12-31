@@ -2682,7 +2682,7 @@ dependencies = [
 
 [[package]]
 name = "nexora_drop_desktop"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dirs",
  "drop_core",
@@ -4867,7 +4867,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "socket2",
  "tokio",
+ "tokio-tungstenite",
  "web_protocol",
 ]
 

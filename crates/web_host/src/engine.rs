@@ -3,11 +3,14 @@
 use crate::{
     files::{self, Source},
     hub::{Hub, Outbound, PeerInfo, LOCAL_ID},
+    remote::{self, Found, Received},
     Command, Notice, Status, Transfer, View,
 };
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
+    net::SocketAddr,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -25,6 +28,9 @@ use web_protocol::{
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(25);
 const DECISION_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_PENDING_OFFERS: usize = 3;
+const NO_ANSWER: &str =
+    "Não foi possível ligar. Confirme que o Nexora Drop está aberto no outro dispositivo.";
+const MAX_REMOTES: usize = 32;
 const LINK_LOST: &str =
     "A ligação caiu. Confirme que os dois dispositivos têm o Nexora Drop aberto e tente de novo.";
 
@@ -42,6 +48,10 @@ pub enum Internal {
 struct Link {
     sid: String,
     keys: KeyPair,
+    /// Compromisso recebido em `start`; ausente quando é este computador a iniciar.
+    peer_commit: Option<String>,
+    /// O canal já pode levar dados nos dois sentidos.
+    ready: bool,
     secure: Option<(Sealer, Opener)>,
     decoder: FrameDecoder,
     words: Vec<&'static str>,
@@ -73,8 +83,26 @@ struct Active {
     mark: (Instant, u64),
 }
 
+/// Ligação ao Nexora Drop de outro computador, onde este entra como dispositivo.
+struct Remote {
+    out: mpsc::UnboundedSender<Outbound>,
+    instance: Option<String>,
+    address: SocketAddr,
+    /// Pedida pela pessoa: vale a pena dizer-lhe se falhar.
+    manual: bool,
+    own_id: String,
+    peers: Vec<PeerInfo>,
+}
+
 pub struct Engine {
     hub: Hub,
+    instance: String,
+    remotes: HashMap<u64, Remote>,
+    next_conn: u64,
+    received: mpsc::UnboundedSender<Received>,
+    local_peers: Vec<PeerInfo>,
+    /// Dispositivos a quem se pediu que iniciassem a ligação.
+    knocks: HashMap<String, Instant>,
     view: Arc<Mutex<View>>,
     wake: Arc<dyn Fn() + Send + Sync>,
     folder: PathBuf,
@@ -87,17 +115,27 @@ pub struct Engine {
     code_expires: Instant,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     hub: Hub,
+    instance: String,
     view: Arc<Mutex<View>>,
     wake: Arc<dyn Fn() + Send + Sync>,
     folder: PathBuf,
     mut inbox: mpsc::UnboundedReceiver<Outbound>,
     mut commands: mpsc::UnboundedReceiver<Command>,
+    mut found: mpsc::UnboundedReceiver<Found>,
 ) {
+    let (received, mut arrivals) = mpsc::unbounded_channel();
     let (internal, mut events) = mpsc::unbounded_channel();
     let mut engine = Engine {
         hub,
+        instance,
+        remotes: HashMap::new(),
+        next_conn: 1,
+        received,
+        local_peers: Vec::new(),
+        knocks: HashMap::new(),
         view,
         wake,
         folder,
@@ -113,17 +151,46 @@ pub async fn run(
     loop {
         tokio::select! {
             Some(message) = inbox.recv() => match message {
-                Outbound::Json(value) => engine.on_server(&value),
+                Outbound::Json(value) => engine.on_server(None, &value),
                 // Soltar a autorização só depois de tratar o bloco trava quem envia depressa demais.
-                Outbound::Binary(frame, _permit) => engine.on_relay(&frame),
+                Outbound::Binary(frame, _permit) => engine.on_relay(None, &frame),
                 Outbound::Replaced => {}
             },
             Some(event) = events.recv() => engine.on_internal(event),
+            Some(found) = found.recv() => engine.on_found(found),
+            Some(arrival) = arrivals.recv() => match arrival {
+                Received::Json(conn, value) => engine.on_server(Some(conn), &value),
+                Received::Binary(conn, frame) => engine.on_relay(Some(conn), &frame),
+                Received::Closed(conn) => engine.on_remote_closed(conn),
+            },
             command = commands.recv() => match command {
                 Some(command) => engine.on_command(command),
                 None => return,
             },
             _ = tick.tick() => engine.on_tick(),
+        }
+    }
+}
+
+/// Os dispositivos de outro computador levam o número da ligação antes do identificador.
+fn split(peer: &str) -> (Option<u64>, &str) {
+    match peer.split_once(':') {
+        Some((conn, id)) => (conn.parse().ok(), id),
+        None => (None, peer),
+    }
+}
+
+fn join(conn: Option<u64>, id: &str) -> String {
+    conn.map_or_else(|| id.to_owned(), |conn| format!("{conn}:{id}"))
+}
+
+/// Um token cujo identificador começa por 0000: assim é quase sempre este computador a iniciar a
+/// ligação aos telemóveis, sem a espera pela tentativa de WebRTC deles.
+fn low_token() -> String {
+    loop {
+        let token = random_hex::<32>();
+        if Sha256::digest(token.as_bytes())[..2] == [0, 0] {
+            return token;
         }
     }
 }
@@ -167,11 +234,23 @@ impl Engine {
         let stuck: Vec<String> = self
             .links
             .iter()
-            .filter(|(_, l)| l.secure.is_none() && l.started.elapsed() > CONNECT_TIMEOUT)
+            .filter(|(_, l)| !l.ready && l.started.elapsed() > CONNECT_TIMEOUT)
             .map(|(peer, _)| peer.clone())
             .collect();
         for peer in stuck {
-            self.drop_link(&peer, "Não foi possível ligar. Confirme que o Nexora Drop está aberto no outro dispositivo.", true);
+            self.drop_link(&peer, NO_ANSWER, true);
+        }
+        let ignored: Vec<String> = self
+            .knocks
+            .iter()
+            .filter(|(_, since)| since.elapsed() > CONNECT_TIMEOUT)
+            .map(|(peer, _)| peer.clone())
+            .collect();
+        for peer in ignored {
+            self.knocks.remove(&peer);
+            for key in self.waiting_for(&peer) {
+                self.end(key, Status::Failed(NO_ANSWER.to_owned()));
+            }
         }
         let unanswered: Vec<u64> = self
             .active
@@ -227,11 +306,22 @@ impl Engine {
             ),
             Command::Profile { name, visible } => {
                 self.hub.update(LOCAL_ID, &name, visible);
+                let update = json!({ "t": "update", "name": name, "visible": visible });
+                for remote in self.remotes.values() {
+                    let _ = remote.out.send(Outbound::Json(update.clone()));
+                }
                 self.edit(|view| {
                     view.name = name;
                     view.visible = visible;
                 });
             }
+            Command::Connect(text) => match crate::parse_address(&text) {
+                Some(address) => self.dial(address, None, true),
+                None => self.notify(
+                    "Esse endereço não é válido. Exemplo: 192.168.1.20:8787",
+                    true,
+                ),
+            },
             Command::Folder(folder) => {
                 self.folder.clone_from(&folder);
                 self.edit(|view| view.folder = folder);
@@ -239,9 +329,164 @@ impl Engine {
         }
     }
 
-    fn peer(&self, id: &str) -> Option<PeerInfo> {
-        let view = self.view.lock().unwrap_or_else(|p| p.into_inner());
-        view.peers.iter().find(|p| p.id == id).cloned()
+    fn peer(&self, peer: &str) -> Option<PeerInfo> {
+        let (conn, id) = split(peer);
+        let list = match conn {
+            Some(conn) => &self.remotes.get(&conn)?.peers,
+            None => &self.local_peers,
+        };
+        let info = list.iter().find(|p| p.id == id)?.clone();
+        Some(PeerInfo {
+            id: peer.to_owned(),
+            ..info
+        })
+    }
+
+    // ---- outros computadores ----
+
+    fn on_found(&mut self, found: Found) {
+        // Só um dos dois liga, para não haver duas ligações entre o mesmo par.
+        let known = self
+            .remotes
+            .values()
+            .any(|r| r.instance.as_deref() == Some(&found.instance) || r.address == found.address);
+        if self.instance < found.instance && !known {
+            self.dial(found.address, Some(found.instance), false);
+        }
+    }
+
+    fn dial(&mut self, address: SocketAddr, instance: Option<String>, manual: bool) {
+        if self.remotes.len() >= MAX_REMOTES || self.remotes.values().any(|r| r.address == address)
+        {
+            return;
+        }
+        let conn = self.next_conn;
+        self.next_conn += 1;
+        let (out, inbox) = mpsc::unbounded_channel();
+        let hello = {
+            let view = self.view.lock().unwrap_or_else(|p| p.into_inner());
+            json!({
+                "token": low_token(),
+                "name": view.name,
+                "kind": "computer",
+                "os": crate::hub::system_name(),
+                "visible": view.visible,
+                "instance": self.instance,
+            })
+        };
+        let remote = Remote {
+            out,
+            instance,
+            address,
+            manual,
+            own_id: String::new(),
+            peers: Vec::new(),
+        };
+        self.remotes.insert(conn, remote);
+        tokio::spawn(remote::dial(
+            conn,
+            address,
+            hello,
+            inbox,
+            self.received.clone(),
+        ));
+    }
+
+    fn on_welcome(&mut self, conn: u64, message: &Value) {
+        let text = |key: &str| message.get(key).and_then(Value::as_str);
+        let instance = text("instance").map(str::to_owned);
+        if instance.as_deref() == Some(&self.instance) {
+            self.close_remote(conn);
+            return self.notify("Esse é o endereço deste computador.", true);
+        }
+        let Some(remote) = self.remotes.get_mut(&conn) else {
+            return;
+        };
+        text("id").unwrap_or("").clone_into(&mut remote.own_id);
+        remote.instance = instance;
+        self.drop_duplicates();
+    }
+
+    /// Dois computadores que se ligaram um ao outro ficam só com a ligação pedida pelo de menor número.
+    fn drop_duplicates(&mut self) {
+        let mut seen: HashSet<&str> = self
+            .local_peers
+            .iter()
+            .filter_map(|p| p.instance.as_deref())
+            .filter(|other| self.instance.as_str() > *other)
+            .collect();
+        let mut remotes: Vec<_> = self.remotes.iter().collect();
+        remotes.sort_by_key(|(conn, _)| **conn);
+        let extra: Vec<u64> = remotes
+            .into_iter()
+            .filter(|(_, r)| !r.own_id.is_empty())
+            .filter_map(|(conn, r)| Some((*conn, r.instance.as_deref()?)))
+            .filter(|(_, instance)| !seen.insert(instance))
+            .map(|(conn, _)| conn)
+            .collect();
+        for conn in extra {
+            self.close_remote(conn);
+        }
+    }
+
+    fn close_remote(&mut self, conn: u64) {
+        let peers = self.remotes.get(&conn).map(|r| r.peers.clone());
+        for peer in peers.unwrap_or_default() {
+            self.drop_link(&join(Some(conn), &peer.id), LINK_LOST, true);
+        }
+        self.remotes.remove(&conn); // largar `out` fecha a ligação
+        self.publish();
+    }
+
+    fn on_remote_closed(&mut self, conn: u64) {
+        let failed = self
+            .remotes
+            .get(&conn)
+            .is_some_and(|r| r.manual && r.own_id.is_empty());
+        if !self.remotes.contains_key(&conn) {
+            return;
+        }
+        self.close_remote(conn);
+        if failed {
+            self.notify("Não foi possível ligar a esse endereço. Confirme que o outro computador tem o Nexora Drop aberto e a firewall autorizada.", true);
+        }
+    }
+
+    /// Junta os dispositivos de todas as ligações, cada computador uma só vez.
+    fn publish(&self) {
+        let local = self.local_peers.iter().map(|p| (None, p));
+        let direct = |own: bool| {
+            self.remotes.iter().flat_map(move |(conn, remote)| {
+                remote
+                    .peers
+                    .iter()
+                    .filter(move |p| (p.id == LOCAL_ID) == own)
+                    .map(move |p| (Some(*conn), p))
+            })
+        };
+        let mut seen = HashSet::from([self.instance.clone()]);
+        let mut list: Vec<PeerInfo> = local
+            .chain(direct(true))
+            .chain(direct(false))
+            .filter(|(_, p)| p.instance.as_ref().is_none_or(|i| seen.insert(i.clone())))
+            .map(|(conn, p)| PeerInfo {
+                id: join(conn, &p.id),
+                ..p.clone()
+            })
+            .collect();
+        list.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+        self.edit(|view| view.peers = list);
+    }
+
+    fn waiting_for(&self, peer: &str) -> Vec<u64> {
+        let mut keys: Vec<u64> = self
+            .active
+            .iter()
+            .filter(|(_, a)| a.peer == peer && a.id == 0)
+            .map(|(key, _)| *key)
+            .collect();
+        keys.sort_unstable();
+        keys
     }
 
     fn add(&mut self, transfer: Transfer, active: Active) {
@@ -280,9 +525,9 @@ impl Engine {
         };
         self.add(transfer, active);
         match self.links.get(&peer) {
-            Some(link) if link.secure.is_some() => self.offer(key),
+            Some(link) if link.ready => self.offer(key),
             Some(_) => {}
-            None => self.start_link(&peer),
+            None => self.connect(&peer),
         }
     }
 
@@ -431,14 +676,33 @@ impl Engine {
 
     // ---- ligações ----
 
-    fn start_link(&mut self, peer: &str) {
+    fn initiates(&self, peer: &str) -> bool {
+        let (conn, id) = split(peer);
+        let own = conn.map_or(LOCAL_ID, |conn| {
+            self.remotes.get(&conn).map_or("", |r| r.own_id.as_str())
+        });
+        own < id
+    }
+
+    fn connect(&mut self, peer: &str) {
+        if self.initiates(peer) {
+            self.start_link(peer);
+        } else if !self.knocks.contains_key(peer) {
+            self.knocks.insert(peer.to_owned(), Instant::now());
+            self.signal(peer, json!({ "k": "knock" }));
+        }
+    }
+
+    fn insert_link(&mut self, peer: &str, sid: String, peer_commit: Option<String>) -> String {
         self.drop_link(peer, LINK_LOST, false);
+        self.knocks.remove(peer);
         let keys = KeyPair::generate();
-        let sid = random_hex::<16>();
-        let commit = commitment(&keys.public_hex()).expect("a própria chave é válida");
+        let public = keys.public_hex();
         let link = Link {
-            sid: sid.clone(),
+            sid,
             keys,
+            peer_commit,
+            ready: false,
             secure: None,
             decoder: FrameDecoder::default(),
             words: Vec::new(),
@@ -448,11 +712,49 @@ impl Engine {
             started: Instant::now(),
         };
         self.links.insert(peer.to_owned(), link);
+        public
+    }
+
+    fn start_link(&mut self, peer: &str) {
+        let sid = random_hex::<16>();
+        let public = self.insert_link(peer, sid.clone(), None);
+        let commit = commitment(&public).expect("a própria chave é válida");
         self.signal(peer, json!({ "k": "start", "sid": sid, "commit": commit }));
     }
 
     fn signal(&self, peer: &str, data: Value) {
-        self.hub.signal(LOCAL_ID, peer, data);
+        match split(peer) {
+            (None, id) => self.hub.signal(LOCAL_ID, id, data),
+            (Some(conn), id) => {
+                if let Some(remote) = self.remotes.get(&conn) {
+                    let message = json!({ "t": "signal", "to": id, "data": data });
+                    let _ = remote.out.send(Outbound::Json(message));
+                }
+            }
+        }
+    }
+
+    fn relay(&self, peer: &str, sealed: &[u8]) -> bool {
+        match split(peer) {
+            (None, id) => self.hub.relay_local(id, sealed),
+            (Some(conn), id) => {
+                let (Some(remote), Ok(mut frame)) = (self.remotes.get(&conn), hex::decode(id))
+                else {
+                    return false;
+                };
+                frame.extend_from_slice(sealed);
+                remote.out.send(Outbound::Binary(frame, None)).is_ok()
+            }
+        }
+    }
+
+    fn on_ready(&mut self, peer: &str) {
+        if let Some(link) = self.links.get_mut(peer) {
+            link.ready = true;
+        }
+        for key in self.waiting_for(peer) {
+            self.offer(key);
+        }
     }
 
     fn drop_link(&mut self, peer: &str, reason: &str, tell: bool) {
@@ -465,7 +767,7 @@ impl Engine {
         let affected: Vec<(u64, bool)> = self
             .active
             .iter()
-            .filter(|(_, a)| a.peer == peer && (a.id != 0 || link.secure.is_none()))
+            .filter(|(_, a)| a.peer == peer && (a.id != 0 || !link.ready))
             .map(|(key, a)| {
                 let unanswered = matches!(&a.role, Role::Receive { writer: None, .. });
                 (*key, unanswered)
@@ -491,33 +793,43 @@ impl Engine {
             return;
         };
         let sealed = sealer.seal(plain);
-        if !self.hub.relay_local(peer, &sealed) {
+        if !self.relay(peer, &sealed) {
             self.drop_link(peer, LINK_LOST, false);
         }
     }
 
-    fn on_server(&mut self, message: &Value) {
+    fn on_server(&mut self, conn: Option<u64>, message: &Value) {
         let text = |key: &str| message.get(key).and_then(Value::as_str).unwrap_or("");
         match text("t") {
+            "welcome" => {
+                if let Some(conn) = conn {
+                    self.on_welcome(conn, message);
+                }
+            }
             "peers" => {
                 let next: Vec<PeerInfo> = message
                     .get("peers")
                     .and_then(|p| serde_json::from_value(p.clone()).ok())
                     .unwrap_or_default();
-                let old = {
-                    let view = self.view.lock().unwrap_or_else(|p| p.into_inner());
-                    view.peers.clone()
+                let list = match conn {
+                    Some(conn) => match self.remotes.get_mut(&conn) {
+                        Some(remote) => &mut remote.peers,
+                        None => return,
+                    },
+                    None => &mut self.local_peers,
                 };
+                let old = std::mem::replace(list, next.clone());
                 for peer in old {
                     // Sair ou voltar a ligar-se perde blocos: a ligação acabou.
                     if !next
                         .iter()
                         .any(|p| p.id == peer.id && p.epoch == peer.epoch)
                     {
-                        self.drop_link(&peer.id, LINK_LOST, true);
+                        self.drop_link(&join(conn, &peer.id), LINK_LOST, true);
                     }
                 }
-                self.edit(|view| view.peers = next);
+                self.drop_duplicates();
+                self.publish();
             }
             "code" => {
                 let code = text("code").to_owned();
@@ -532,7 +844,7 @@ impl Engine {
                 self.new_code();
             }
             "signal" => {
-                let from = text("from").to_owned();
+                let from = join(conn, text("from"));
                 self.on_signal(&from, message.get("data").unwrap_or(&Value::Null));
             }
             "error" => match text("error") {
@@ -549,7 +861,7 @@ impl Engine {
                     true,
                 ),
                 "peer-unavailable" => {
-                    let peer = text("peer").to_owned();
+                    let peer = join(conn, text("peer"));
                     self.drop_link(&peer, LINK_LOST, false);
                 }
                 _ => {}
@@ -561,9 +873,19 @@ impl Engine {
     fn on_signal(&mut self, from: &str, data: &Value) {
         let text = |key: &str| data.get(key).and_then(Value::as_str).unwrap_or("");
         if text("k") == "knock" {
-            let connecting = self.links.get(from).is_some_and(|l| l.secure.is_none());
-            if !connecting {
+            let connecting = self.links.get(from).is_some_and(|l| !l.ready);
+            if !connecting && self.initiates(from) {
                 self.start_link(from);
+            }
+            return;
+        }
+        if text("k") == "start" {
+            let sid = text("sid");
+            let valid = sid.len() == 32 && sid.bytes().all(|b| b.is_ascii_hexdigit());
+            if valid && !self.initiates(from) && self.peer(from).is_some() {
+                let commit = Some(text("commit").to_owned());
+                let public = self.insert_link(from, sid.to_owned(), commit);
+                self.signal(from, json!({ "k": "key", "sid": sid, "pub": public }));
             }
             return;
         }
@@ -571,7 +893,7 @@ impl Engine {
             return;
         };
         match text("k") {
-            "key" if link.secure.is_none() => {
+            "key" if link.secure.is_none() && link.peer_commit.is_none() => {
                 let Ok(keys) = link.keys.agree(text("pub"), true, &link.sid) else {
                     return self.drop_link(from, LINK_LOST, true);
                 };
@@ -583,17 +905,19 @@ impl Engine {
                 let relay = json!({ "k": "relay", "sid": link.sid });
                 self.signal(from, reveal);
                 self.signal(from, relay);
-                let mut waiting: Vec<u64> = self
-                    .active
-                    .iter()
-                    .filter(|(_, a)| a.peer == from && a.id == 0)
-                    .map(|(key, _)| *key)
-                    .collect();
-                waiting.sort_unstable();
-                for key in waiting {
-                    self.offer(key);
+                self.on_ready(from);
+            }
+            "reveal" if link.secure.is_none() && link.peer_commit.is_some() => {
+                let genuine = commitment(text("pub")).ok() == link.peer_commit;
+                match link.keys.agree(text("pub"), false, &link.sid) {
+                    Ok(keys) if genuine => {
+                        link.secure = Some((Sealer::new(&keys.send), Opener::new(&keys.receive)));
+                        link.words = keys.words;
+                    }
+                    _ => self.drop_link(from, LINK_LOST, true),
                 }
             }
+            "relay" if link.secure.is_some() && !link.ready => self.on_ready(from),
             "bye" => self.drop_link(from, LINK_LOST, false),
             _ => {}
         }
@@ -601,9 +925,12 @@ impl Engine {
 
     // ---- blocos recebidos ----
 
-    fn on_relay(&mut self, frame: &[u8]) {
+    fn on_relay(&mut self, conn: Option<u64>, frame: &[u8]) {
+        if frame.len() <= crate::hub::ID_BYTES {
+            return;
+        }
         let (id, sealed) = frame.split_at(crate::hub::ID_BYTES);
-        let peer = hex::encode(id);
+        let peer = join(conn, &hex::encode(id));
         let Some(link) = self.links.get_mut(&peer) else {
             return;
         };

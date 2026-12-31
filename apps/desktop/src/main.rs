@@ -607,7 +607,7 @@ impl eframe::App for DesktopApp {
                     self.page = Page::Devices;
                 }
                 ui.add_space(20.0);
-                ui.label(theme::soft(ui, "Entre dois PCs, por IP"));
+                ui.label(theme::soft(ui, "Envio directo por IP"));
                 ui.add_space(4.0);
                 if ui
                     .selectable_label(self.page == Page::Send, "Enviar")

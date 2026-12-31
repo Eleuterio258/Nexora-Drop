@@ -46,3 +46,10 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Página web incluída na app: `npm run build:mobile`
+/assets/web/*
+!/assets/web/.gitkeep
+!/assets/web/assets/
+/assets/web/assets/*
+!/assets/web/assets/.gitkeep

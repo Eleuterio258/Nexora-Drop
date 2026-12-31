@@ -50,7 +50,7 @@ pub async fn serve(listener: TcpListener, hub: Hub) -> std::io::Result<()> {
 }
 
 /// Só a rede local: este servidor não foi feito para estar exposto na Internet.
-fn is_local(ip: IpAddr) -> bool {
+pub fn is_local(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let shared = v4.octets()[0] == 100 && (64..128).contains(&v4.octets()[1]);

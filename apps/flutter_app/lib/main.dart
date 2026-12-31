@@ -27,9 +27,20 @@ Future<void> main() async {
     onBusy: (busy) => unawaited(WakelockPlus.toggle(enable: busy)),
   );
   await settings.saveProfile(client.profile);
+  unawaited(client.open(_webPage));
   final server = settings.server;
-  if (server != null) client.connectTo(server);
+  if (server != null) client.useServer(server);
   runApp(NexoraDropApp(client: client, settings: settings));
+}
+
+/// Página para quem não tem a app. Vai para `assets/web` com `npm run build:mobile`.
+Future<Uint8List?> _webPage(String path) async {
+  try {
+    final data = await rootBundle.load('assets/web/$path');
+    return Uint8List.sublistView(data);
+  } on FlutterError {
+    return null;
+  }
 }
 
 class NexoraDropApp extends StatelessWidget {

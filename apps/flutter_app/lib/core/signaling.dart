@@ -13,7 +13,12 @@ const _closeReplaced = 4001;
 class Peer {
   final String id, name, kind, os;
   final int epoch;
-  const Peer({required this.id, required this.name, required this.kind, required this.os, required this.epoch});
+
+  /// Identifica uma app ou um executável, para não aparecer duas vezes. Ausente nos navegadores.
+  final String? instance;
+  const Peer({required this.id, required this.name, required this.kind, required this.os, required this.epoch, this.instance});
+
+  Peer withId(String id) => Peer(id: id, name: name, kind: kind, os: os, epoch: epoch, instance: instance);
 
   static Peer? parse(Object? j) => j is Map && j['id'] is String
       ? Peer(
@@ -22,6 +27,7 @@ class Peer {
           kind: '${j['kind'] ?? 'computer'}',
           os: '${j['os'] ?? ''}',
           epoch: j['epoch'] is int ? j['epoch'] as int : 0,
+          instance: j['instance'] is String ? j['instance'] as String : null,
         )
       : null;
 }
@@ -33,6 +39,10 @@ class Signaling {
   final void Function(Json) onMessage;
   final void Function(String from, Uint8List data) onRelay;
   final void Function(bool online) onStatus;
+
+  /// Tentativas seguidas sem êxito até desistir; null para nunca desistir.
+  final int? maxAttempts;
+  final void Function()? onGiveUp;
 
   String _token = randomHex(32);
   WebSocket? _ws;
@@ -49,6 +59,8 @@ class Signaling {
     required this.onMessage,
     required this.onRelay,
     required this.onStatus,
+    this.maxAttempts,
+    this.onGiveUp,
   }) {
     unawaited(_open());
   }
@@ -79,6 +91,10 @@ class Signaling {
     _ws = null;
     _online = false;
     onStatus(false);
+    if (maxAttempts != null && _attempt >= maxAttempts!) {
+      close();
+      return onGiveUp?.call();
+    }
     final delay = min(10000, 400 * pow(2, min(_attempt++, 6)).toInt());
     _timer = Timer(Duration(milliseconds: delay), () => unawaited(_open()));
   }

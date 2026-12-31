@@ -58,7 +58,7 @@ await page.evaluate(() => {
   });
 });
 
-const [command, ...args] = process.argv.length > 2 ? process.argv.slice(2) : ['flutter', 'test', 'test/interop_test.dart'];
+const [command, ...args] = process.argv.length > 2 ? process.argv.slice(2) : ['flutter', 'test', '--concurrency=1', 'test/interop_test.dart', 'test/other_devices_test.dart'];
 const tests = spawn(command, args, {
   cwd: `${root}/apps/flutter_app`, stdio: 'inherit', env: { ...process.env, NEXORA_INTEROP: url },
 });

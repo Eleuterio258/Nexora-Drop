@@ -38,7 +38,7 @@ Future<void> runInterop(Uri server, DirectFactory? direct, {required String expe
         temp: () async => Directory('${temp.path}/part'),
       ),
       directFactory: direct,
-    )..connectTo(server);
+    )..useServer(server);
 
     Future<void> until(bool Function() ready, String what) async {
       final limit = DateTime.now().add(const Duration(seconds: 40));
@@ -52,7 +52,7 @@ Future<void> runInterop(Uri server, DirectFactory? direct, {required String expe
 
     await until(() => client.peers.any((p) => p.name == 'Navegador'), 'o navegador não apareceu');
     final browser = client.peers.firstWhere((p) => p.name == 'Navegador');
-    roles.add(client.selfId.compareTo(browser.id) < 0);
+    roles.add(client.initiatesLinkTo(browser));
 
     Future<void> echo(List<Outbound> files) async {
       final before = client.transfers.length;

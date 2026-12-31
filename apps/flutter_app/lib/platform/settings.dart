@@ -23,7 +23,7 @@ class Settings {
   );
 
   Uri? get server => parseServer(_store.getString('server') ?? _builtInServer);
-  Future<void> setServer(Uri value) => _store.setString('server', '$value');
+  Future<void> setServer(Uri? value) => _store.setString('server', value == null ? '' : '$value');
 
   Profile profile({required bool tablet}) {
     final name = _store.getString('name') ?? _birds[Random.secure().nextInt(_birds.length)];

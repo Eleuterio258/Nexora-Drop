@@ -1,6 +1,6 @@
 # Nexora Drop
 
-Cross-platform file transfer application inspired by AirDrop, with a shared **Rust Full Core**.
+Cross-platform file transfer application inspired by AirDrop: any phone, computer or browser sends files to any other, whatever the operating system. On the same network no server, account or Internet connection is needed.
 
 ## Platform architecture
 

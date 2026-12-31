@@ -4,7 +4,9 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import 'blake3.dart';
+import 'discovery.dart';
 import 'hex.dart';
+import 'hub.dart';
 import 'link.dart';
 import 'protocol.dart';
 import 'signaling.dart';
@@ -116,15 +118,47 @@ class Notice {
   const Notice(this.text, {this.error = false});
 }
 
+/// Uma ligação a um ponto de encontro: o desta app, o de outra app ou um servidor.
+class _Conn {
+  final int number;
+  final Uri origin;
+  late final Signaling signaling;
+  String? instance;
+  bool online = false;
+
+  /// Ligação ao ponto de encontro da própria app.
+  final bool own;
+
+  /// Servidor escolhido pela pessoa, para a Internet: nunca desiste de lhe ligar.
+  bool permanent;
+  String selfId = '';
+  List<dynamic> iceServers = const [];
+  int relayMaxBytes = 0;
+  List<Peer> peers = const [];
+  _Conn(this.number, this.origin, {this.own = false, this.permanent = false, this.instance});
+}
+
 /// Estado e regras das transferências. Não depende de nenhum ecrã.
+///
+/// Cada app é também um ponto de encontro ([Hub]). As apps que se descobrem na rede ligam-se entre
+/// si, e os dispositivos de todas as ligações aparecem numa só lista.
 class DropClient extends ChangeNotifier {
   final Profile profile;
   final FileStore store;
   final DirectFactory? directFactory;
   final void Function(bool busy)? onBusy;
 
+  /// Número aleatório desta execução, igual em todas as ligações.
+  final String instance = randomHex(16);
+
+  /// Servidor para a Internet, se a pessoa escolheu algum.
   Uri? server;
-  bool online = false;
+
+  /// Chamado quando se confirma que o servidor escolhido é mesmo um servidor, e não outra app.
+  void Function(Uri? server)? onServerChanged;
+
+  /// Endereço desta app na rede local, quando existe.
+  Uri? address;
   List<Peer> peers = const [];
   final List<Transfer> transfers = [];
   String? code;
@@ -132,12 +166,13 @@ class DropClient extends ChangeNotifier {
   final _notices = StreamController<Notice>.broadcast();
   Stream<Notice> get notices => _notices.stream;
 
-  Signaling? _signaling;
-  String _selfId = '';
-  @visibleForTesting
-  String get selfId => _selfId;
-  List<dynamic> _iceServers = const [];
-  int _relayMaxBytes = 0;
+  Hub? _hub;
+  Discovery? _discovery;
+  final Map<int, _Conn> _conns = {};
+  int _nextConn = 1;
+
+  /// Respostas em falta a um código escrito à mão, enviado a todas as ligações.
+  int _codeReplies = 0;
   final Map<String, PeerLink> _links = {};
   final Map<String, List<Completer<PeerLink>>> _waiters = {};
   final Map<int, _Outgoing> _outgoing = {};
@@ -153,39 +188,125 @@ class DropClient extends ChangeNotifier {
 
   // ---- servidor e perfil ----
 
-  void connectTo(Uri origin) {
-    if (server == origin && _signaling != null) return;
-    _signaling?.close();
-    for (final id in [..._links.keys]) {
-      _dropLink(id, 'Mudou de servidor.');
+  /// Põe a app disponível para os outros dispositivos da rede.
+  Future<void> open(PageLoader page, {int port = defaultPort, bool discover = true}) async {
+    try {
+      final hub = await Hub.start(instance: instance, page: page, port: port);
+      if (_disposed) return unawaited(hub.close());
+      _hub = hub;
+      _dial(Uri(scheme: 'http', host: '127.0.0.1', port: hub.port), own: true);
+      if (discover) _discovery = Discovery(instance: instance, port: hub.port, onFound: _onFound);
+      await refreshAddress();
+    } catch (_) {
+      _notify('Não foi possível abrir a ligação aos outros dispositivos. Feche a app e abra-a de novo.', error: true);
     }
-    server = origin;
-    online = false;
-    peers = const [];
-    code = null;
-    _signaling = Signaling(
-      origin: origin,
-      profile: profile.toJson,
-      onMessage: _onServer,
-      onRelay: (from, data) => _links[from]?.receiveRelay(data),
-      onStatus: _onStatus,
-    );
+  }
+
+  Future<void> refreshAddress() async {
+    final list = await localAddresses();
+    final port = _hub?.port;
+    address = list.isEmpty || port == null ? null : Uri(scheme: 'http', host: list.first.address, port: port);
     _changed();
   }
 
-  void wake() => _signaling?.wake();
+  @visibleForTesting
+  int? get port => _hub?.port;
+
+  bool get serverOnline => _conns.values.any((c) => c.permanent && c.online);
+
+  void _onFound(String other, Uri origin) {
+    // Só um dos dois liga, para não haver duas ligações entre o mesmo par.
+    final known = _conns.values.any((c) => c.instance == other || c.origin == origin);
+    if (instance.compareTo(other) < 0 && !known) _dial(origin, other: other);
+  }
+
+  _Conn _dial(Uri origin, {bool own = false, bool permanent = false, String? other, void Function()? onGiveUp}) {
+    final c = _Conn(_nextConn++, origin, own: own, permanent: permanent, instance: other);
+    _conns[c.number] = c;
+    c.signaling = Signaling(
+      origin: origin,
+      profile: () => {...profile.toJson(), 'instance': instance},
+      onMessage: (m) => _onServer(c, m),
+      onRelay: (from, data) => _links['${c.number}:$from']?.receiveRelay(data),
+      onStatus: (value) => _onStatus(c, value),
+      maxAttempts: own || permanent ? null : 3,
+      onGiveUp: () {
+        _closeConn(c);
+        onGiveUp?.call();
+      },
+    );
+    return c;
+  }
+
+  void _closeConn(_Conn c) {
+    if (!_conns.containsKey(c.number)) return;
+    for (final peer in c.peers) {
+      _dropLink('${c.number}:${peer.id}', _linkLost);
+    }
+    c.signaling.close();
+    _conns.remove(c.number);
+    _publish();
+  }
+
+  /// Escolhe o servidor para a Internet; null deixa de usar um.
+  void useServer(Uri? origin) {
+    for (final c in [..._conns.values]) {
+      if (c.permanent && c.origin != origin) _closeConn(c);
+    }
+    server = origin;
+    if (origin != null && !_conns.values.any((c) => c.origin == origin)) _dial(origin, permanent: true);
+    _changed();
+  }
+
+  /// Liga ao endereço de um QR Code ou escrito à mão, e usa o código que o acompanha.
+  void connectTo(Uri origin, {String? code}) {
+    final c =
+        _conns.values.where((c) => c.origin == origin).firstOrNull ??
+        _dial(
+          origin,
+          onGiveUp: () => _notify(
+            'Não foi possível ligar a ${origin.authority}. Confirme que os dois dispositivos estão na mesma rede e com o Nexora Drop aberto.',
+            error: true,
+          ),
+        );
+    if (code != null) {
+      _codeReplies = 1;
+      c.signaling.send({'t': 'code-join', 'code': code});
+    }
+  }
+
+  void wake() {
+    for (final c in _conns.values) {
+      c.signaling.wake();
+    }
+    unawaited(_discovery?.announce());
+    unawaited(refreshAddress());
+  }
 
   void updateProfile({String? name, bool? visible}) {
     profile
       ..name = name ?? profile.name
       ..visible = visible ?? profile.visible;
-    _signaling?.send({'t': 'update', 'name': profile.name, 'visible': profile.visible});
+    for (final c in _conns.values) {
+      c.signaling.send({'t': 'update', 'name': profile.name, 'visible': profile.visible});
+    }
     _changed();
+  }
+
+  /// O código e o QR Code vêm do servidor da Internet, se estiver ligado, porque servem em qualquer rede.
+  _Conn? get _codeConn =>
+      _conns.values.where((c) => c.permanent && c.online).firstOrNull ??
+      _conns.values.where((c) => c.own && c.online).firstOrNull;
+
+  /// Endereço a mostrar com o código.
+  Uri? get codeOrigin {
+    final c = _codeConn;
+    return c == null || c.own ? address : c.origin;
   }
 
   void showCode() {
     _wantCode = true;
-    if (code == null) _signaling?.send({'t': 'code-create'});
+    if (code == null) _codeConn?.signaling.send({'t': 'code-create'});
   }
 
   void hideCode() {
@@ -194,7 +315,14 @@ class DropClient extends ChangeNotifier {
     code = null;
   }
 
-  void joinCode(String digits) => _signaling?.send({'t': 'code-join', 'code': digits});
+  /// Um código escrito sem endereço pode ser de qualquer uma das ligações.
+  void joinCode(String digits) {
+    final online = _conns.values.where((c) => c.online).toList();
+    _codeReplies = online.length;
+    for (final c in online) {
+      c.signaling.send({'t': 'code-join', 'code': digits});
+    }
+  }
 
   void _notify(String text, {bool error = false}) {
     if (!_disposed) _notices.add(Notice(text, error: error));
@@ -226,54 +354,130 @@ class DropClient extends ChangeNotifier {
     _changed();
   }
 
-  void _onStatus(bool value) {
-    online = value;
+  void _onStatus(_Conn c, bool value) {
+    c.online = value;
     if (!value) {
       for (final MapEntry(:key, value: link) in [..._links.entries]) {
-        if (link.transport != 'direct') _dropLink(key, _linkLost, tellPeer: false);
+        if (key.startsWith('${c.number}:') && link.transport != 'direct') _dropLink(key, _linkLost, tellPeer: false);
       }
+      c.peers = const [];
+      _publish();
+    }
+    if (c.own || c.permanent) {
+      // A origem do código pode ter mudado.
       _codeTimer?.cancel();
       code = null;
-    } else if (_wantCode) {
-      showCode();
+      if (_wantCode) showCode();
     }
     _changed();
   }
 
-  void _onServer(Json m) {
+  /// Junta os dispositivos de todas as ligações, cada app uma só vez.
+  void _publish() {
+    final seen = {instance};
+    // Primeiro quem está no ponto de encontro desta app, depois o dono de cada um dos outros.
+    int rank(_Conn c, Peer p) => c.own ? 0 : (p.instance != null && p.instance == c.instance ? 1 : 2);
+    final all = [
+      for (final c in _conns.values)
+        for (final p in c.peers) (rank(c, p), p.withId('${c.number}:${p.id}')),
+    ]..sort((a, b) => a.$1 - b.$1);
+    peers = [
+      for (final (_, p) in all)
+        if (p.instance == null || seen.add(p.instance!)) p,
+    ]..sort((a, b) => a.name == b.name ? a.id.compareTo(b.id) : a.name.compareTo(b.name));
+    _changed();
+  }
+
+  Peer? _peer(String id) {
+    final (c, raw) = _route(id);
+    return c?.peers.where((p) => p.id == raw).firstOrNull?.withId(id);
+  }
+
+  (_Conn?, String) _route(String peerId) {
+    final colon = peerId.indexOf(':');
+    return (_conns[int.parse(peerId.substring(0, colon))], peerId.substring(colon + 1));
+  }
+
+  /// Duas apps que se ligaram uma à outra ficam só com a ligação pedida pela de menor número.
+  void _dropDuplicates() {
+    final seen = {
+      for (final c in _conns.values)
+        if (c.own)
+          for (final p in c.peers)
+            if (p.instance != null && instance.compareTo(p.instance!) > 0) p.instance!,
+    };
+    for (final c in [..._conns.values]) {
+      if (!c.own && c.selfId.isNotEmpty && c.instance != null && !seen.add(c.instance!)) _closeConn(c);
+    }
+  }
+
+  void _onServer(_Conn c, Json m) {
     switch (m['t']) {
       case 'welcome':
-        _selfId = m['id'] as String;
-        _iceServers = m['iceServers'] is List ? m['iceServers'] as List : const [];
-        _relayMaxBytes = m['relayMaxBytes'] is int ? m['relayMaxBytes'] as int : 0;
+        c
+          ..selfId = m['id'] as String
+          ..instance = m['instance'] is String ? m['instance'] as String : null
+          ..iceServers = m['iceServers'] is List ? m['iceServers'] as List : const []
+          ..relayMaxBytes = m['relayMaxBytes'] is int ? m['relayMaxBytes'] as int : 0;
+        if (c.own) return;
+        if (c.instance == instance) {
+          _closeConn(c);
+          return _notify('Esse é o endereço deste dispositivo.', error: true);
+        }
+        _classify(c);
+        _dropDuplicates();
       case 'peers':
         final list = m['peers'];
         final next = [if (list is List) ...list.map(Peer.parse).nonNulls];
         final epochs = {for (final p in next) p.id: p.epoch};
-        for (final old in peers) {
+        for (final old in c.peers) {
+          final key = '${c.number}:${old.id}';
           // Pelo servidor intermédio, sair ou voltar a ligar-se perde blocos: a ligação acabou.
-          if (_links[old.id]?.transport == 'relay' && epochs[old.id] != old.epoch) _dropLink(old.id, _linkLost);
+          if (_links[key]?.transport == 'relay' && epochs[old.id] != old.epoch) _dropLink(key, _linkLost);
         }
-        peers = next;
-        _changed();
+        c.peers = next;
+        _dropDuplicates();
+        _publish();
       case 'code':
-        if (!_wantCode) return;
+        if (!_wantCode || c != _codeConn) return;
         code = m['code'] as String;
         final ttl = m['ttlMs'] is int ? m['ttlMs'] as int : 300000;
         _codeTimer?.cancel();
-        _codeTimer = Timer(Duration(milliseconds: max(5000, ttl - 10000)), () => _signaling?.send({'t': 'code-create'}));
+        _codeTimer = Timer(Duration(milliseconds: max(5000, ttl - 10000)), () => c.signaling.send({'t': 'code-create'}));
         _changed();
       case 'paired':
+        _codeReplies = 0;
         _notify('Ligado a ${Peer.parse(m['peer'])?.name ?? 'outro dispositivo'}');
-        if (_wantCode) _signaling?.send({'t': 'code-create'});
+        if (_wantCode && c == _codeConn) c.signaling.send({'t': 'code-create'});
       case 'signal':
-        if (m['from'] is String && m['data'] is Json) _onSignal(m['from'] as String, m['data'] as Json);
+        if (m['from'] is String && m['data'] is Json) _onSignal('${c.number}:${m['from']}', m['data'] as Json);
       case 'error':
-        _onServerError('${m['error']}', m['peer'] as String?);
+        final peer = m['peer'];
+        _onServerError('${m['error']}', peer is String ? '${c.number}:$peer' : null);
+    }
+  }
+
+  /// Uma app encontra-se sozinha da próxima vez. Só um servidor a sério vale a pena guardar.
+  void _classify(_Conn c) {
+    if (c.instance == null && !c.permanent) {
+      c.permanent = true;
+      for (final old in [..._conns.values]) {
+        if (old.permanent && old != c) _closeConn(old);
+      }
+      server = c.origin;
+      onServerChanged?.call(server);
+    } else if (c.instance != null && c.permanent) {
+      c.permanent = false;
+      server = null;
+      onServerChanged?.call(null);
     }
   }
 
   void _onServerError(String error, String? peer) {
+    if (error.startsWith('code-') || error == 'rate-limited') {
+      // Só é um erro se nenhuma das ligações reconhecer o código.
+      if (_codeReplies == 0 || --_codeReplies > 0) return;
+    }
     switch (error) {
       case 'code-invalid':
         _notify('Esse código não existe ou já expirou. Peça um novo no outro dispositivo.', error: true);
@@ -293,15 +497,23 @@ class DropClient extends ChangeNotifier {
 
   static final _sidFormat = RegExp(r'^[0-9a-f]{32}$');
 
+  @visibleForTesting
+  bool initiatesLinkTo(Peer peer) => _initiates(peer.id);
+
+  bool _initiates(String peerId) {
+    final (c, id) = _route(peerId);
+    return c != null && c.selfId.compareTo(id) < 0;
+  }
+
   void _onSignal(String from, Json s) {
     final link = _links[from];
     final sid = s['sid'];
     switch (s['k']) {
       case 'knock':
-        if (_selfId.compareTo(from) < 0 && link?.state != LinkState.connecting) _createLink(from, randomHex(16));
+        if (_initiates(from) && link?.state != LinkState.connecting) _createLink(from, randomHex(16));
       case 'start':
         final commit = s['commit'];
-        if (_selfId.compareTo(from) > 0 && sid is String && _sidFormat.hasMatch(sid) && commit is String) {
+        if (!_initiates(from) && sid is String && _sidFormat.hasMatch(sid) && commit is String) {
           _createLink(from, sid, commit);
         }
       default:
@@ -311,14 +523,16 @@ class DropClient extends ChangeNotifier {
 
   void _createLink(String peerId, String sid, [String? commit]) {
     _dropLink(peerId, _linkLost, tellPeer: false, keepWaiters: true);
+    final (c, id) = _route(peerId);
+    if (c == null) return;
     _links[peerId] = PeerLink(
       sid: sid,
       peerCommit: commit,
-      iceServers: _iceServers,
-      relayAllowed: _relayMaxBytes > 0,
+      iceServers: c.iceServers,
+      relayAllowed: c.relayMaxBytes > 0,
       directFactory: directFactory,
-      signal: (data) => _signaling?.send({'t': 'signal', 'to': peerId, 'data': data}),
-      relay: (data) => _signaling?.relay(peerId, data) ?? false,
+      signal: (data) => c.signaling.send({'t': 'signal', 'to': id, 'data': data}),
+      relay: (data) => c.signaling.relay(id, data),
       onReady: (link) {
         for (final w in _waiters.remove(peerId) ?? const <Completer<PeerLink>>[]) {
           w.complete(link);
@@ -369,12 +583,13 @@ class DropClient extends ChangeNotifier {
     });
     if (existing == null) {
       // Só o identificador menor inicia, para os dois nunca se cruzarem.
-      if (_selfId.compareTo(peerId) < 0) {
+      if (_initiates(peerId)) {
         _createLink(peerId, randomHex(16));
       } else {
-        _signaling?.send({
+        final (c, id) = _route(peerId);
+        c?.signaling.send({
           't': 'signal',
-          'to': peerId,
+          'to': id,
           'data': {'k': 'knock'},
         });
       }
@@ -399,7 +614,10 @@ class DropClient extends ChangeNotifier {
   void retry(Transfer t) {
     final o = _outgoing[t.key];
     if (o == null) return;
-    final peer = peers.where((p) => p.id == t.peer.id).firstOrNull;
+    // A mesma app pode ter voltado por outra ligação.
+    final peer =
+        _peer(t.peer.id) ??
+        peers.where((p) => p.instance != null && p.instance == t.peer.instance).firstOrNull;
     if (peer == null) return _notify('${t.peer.name} já não está disponível. Volte a ligá-lo.', error: true);
     final missing = [
       for (var i = 0; i < o.source.length; i++)
@@ -413,7 +631,7 @@ class DropClient extends ChangeNotifier {
     final t = o.t;
     final link = await _connect(t.peer.id);
     if (!t.running) return;
-    if (link.transport == 'relay' && t.total * 1.01 > _relayMaxBytes) {
+    if (link.transport == 'relay' && t.total * 1.01 > (_route(t.peer.id).$1?.relayMaxBytes ?? 0)) {
       throw 'Não foi possível ligar directamente, e o envio excede o limite do servidor. '
           'Ponha os dois dispositivos na mesma rede Wi-Fi.';
     }
@@ -598,7 +816,7 @@ class DropClient extends ChangeNotifier {
   void _onOffer(String peerId, PeerLink link, Json m) {
     final id = m['id'];
     final files = validateOffer(m['files']);
-    final peer = peers.where((p) => p.id == peerId).firstOrNull;
+    final peer = _peer(peerId);
     final pending = _incoming.values.where((x) => x.link == link && x.t.state == TransferState.waiting).length;
     if (files == null || peer == null || id is! int || pending >= _maxPendingOffers || _findIncoming(link, id) != null) {
       return link.sendControl({'t': 'reject', 'id': id});
@@ -690,7 +908,11 @@ class DropClient extends ChangeNotifier {
     for (final link in [..._links.values]) {
       link.close();
     }
-    _signaling?.close();
+    _discovery?.close();
+    for (final c in _conns.values) {
+      c.signaling.close();
+    }
+    unawaited(_hub?.close());
     _codeTimer?.cancel();
     _progressTimer?.cancel();
     unawaited(_notices.close());

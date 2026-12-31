@@ -147,7 +147,7 @@ impl DevicesPage {
         let title = if hovering {
             "Largue aqui os ficheiros"
         } else if view.peers.is_empty() {
-            "Ligue o telemóvel"
+            "Abra o Nexora Drop no outro dispositivo"
         } else if self.tray.is_empty() {
             "Escolha um dispositivo para lhe enviar ficheiros"
         } else {
@@ -164,8 +164,8 @@ impl DevicesPage {
                 "firewall"
             };
             let text = format!(
-                "Aponte a câmara do telemóvel ao QR Code, ou abra a app Nexora Drop. Os dois têm de \
-                 estar na mesma rede. Se a página não abrir, autorize o Nexora Drop na {firewall}."
+                "Na mesma rede, computadores e telemóveis com a app aparecem aqui sozinhos. Sem a app, \
+                 aponte a câmara do telemóvel ao QR Code. Se nada aparecer, autorize o Nexora Drop na {firewall}."
             );
             ui.label(soft(ui, text).size(17.0));
         } else {
@@ -276,21 +276,25 @@ impl DevicesPage {
                     }
                 }
                 ui.add_space(10.0);
-                ui.label("Ou escreva aqui o código que o outro mostra:");
+                ui.label("Ou escreva o código ou o endereço que o outro mostra:");
                 ui.horizontal(|ui| {
                     let field = egui::TextEdit::singleline(&mut self.code)
                         .hint_text("000000")
-                        .char_limit(7)
-                        .desired_width(130.0);
+                        .char_limit(40)
+                        .desired_width(160.0);
                     let response = ui.add(field);
-                    self.code.retain(|ch| ch.is_ascii_digit());
-                    self.code.truncate(6);
                     let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    let ready = self.code.len() == 6;
+                    let digits: String = self.code.chars().filter(|c| !c.is_whitespace()).collect();
+                    let is_code = digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_digit());
+                    let ready = is_code || digits.contains('.');
                     let clicked = ui.add_enabled(ready, egui::Button::new("Ligar")).clicked();
                     if ready && (enter || clicked) {
-                        let code = std::mem::take(&mut self.code);
-                        self.command(Command::Join(code));
+                        self.code.clear();
+                        self.command(if is_code {
+                            Command::Join(digits)
+                        } else {
+                            Command::Connect(digits)
+                        });
                     }
                 });
             });

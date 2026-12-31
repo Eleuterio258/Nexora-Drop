@@ -34,6 +34,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: client.wake);
+    client.onServerChanged = (server) => unawaited(widget.settings.setServer(server));
     _notices = client.notices.listen((n) => _say(n.text, error: n.error));
     client.addListener(_onChange);
     files.onShared(_takeShared);
@@ -143,13 +144,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _scan() async {
     final found = await scanQr(context);
     if (found == null) return;
-    await _useServer(found.server);
-    client.joinCode(found.code);
-  }
-
-  Future<void> _useServer(Uri server) async {
-    client.connectTo(server);
-    await widget.settings.setServer(server);
+    client.connectTo(found.server, code: found.code);
   }
 
   Future<void> _rename() async {
@@ -182,13 +177,12 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
-      bottomNavigationBar: client.server == null ? null : _actions(context),
+      bottomNavigationBar: _actions(context),
     ),
   );
 
   String get _title {
-    if (client.server == null) return 'Abra o Nexora Drop no computador';
-    if (client.peers.isEmpty) return 'Ligue outro dispositivo';
+    if (client.peers.isEmpty) return 'Abra o Nexora Drop no outro dispositivo';
     return _tray.isEmpty ? 'Toque num dispositivo para lhe enviar ficheiros' : 'Escolha quem recebe';
   }
 
@@ -227,38 +221,23 @@ class _HomePageState extends State<HomePage> {
   List<Widget> _body(BuildContext context) {
     final c = NexoraColors.of(context);
     final soft = TextStyle(color: c.soft, fontSize: 18);
-    if (client.server == null) {
-      return [
-        const SizedBox(height: 12),
-        Text('Depois digitalize o QR Code que aparece no ecrã do computador. Só é preciso da primeira vez.', style: soft),
-        const SizedBox(height: 24),
-        FilledButton(onPressed: _scan, child: const Text('Digitalizar QR Code')),
-        const SizedBox(height: 10),
-        OutlinedButton(
-          onPressed: () async {
-            final server = await askServer(context, null);
-            if (server != null) await _useServer(server);
-          },
-          child: const Text('Escrever o endereço'),
-        ),
-      ];
-    }
     return [
-      if (!client.online) ...[
+      if (client.server != null && !client.serverOnline) ...[
         const SizedBox(height: 12),
-        Text(
-          'Sem ligação a ${client.server!.authority}. Confirme que o servidor está ligado e que está na mesma rede.',
-          style: TextStyle(color: c.danger),
-        ),
+        Text('Sem ligação ao servidor ${client.server!.authority}. Na rede local, tudo continua a funcionar.', style: soft),
       ],
-      if (client.peers.isEmpty && client.online) ...[
+      if (client.peers.isEmpty) ...[
         const SizedBox(height: 12),
         Text(
-          client.profile.visible
-              ? 'Quem estiver na mesma rede aparece aqui sozinho. Noutra rede, use o QR Code ou o código de ligação.'
-              : 'Está oculto na rede. Torne-se visível, ou use o QR Code ou o código de ligação.',
+          !client.profile.visible
+              ? 'Está oculto na rede. Torne-se visível, ou use o QR Code.'
+              : client.address == null
+              ? 'Ligue-se à mesma rede Wi-Fi do outro dispositivo, ou ligue um telemóvel ao ponto de acesso do outro.'
+              : 'Na mesma rede Wi-Fi, telemóveis, tablets e computadores aparecem aqui sozinhos. Se algum não aparecer, use o QR Code.',
           style: soft,
         ),
+        const SizedBox(height: 20),
+        OutlinedButton(onPressed: _scan, child: const Text('Digitalizar QR Code')),
       ],
       const SizedBox(height: 24),
       Wrap(
@@ -302,7 +281,7 @@ class _HomePageState extends State<HomePage> {
     );
     final connect = OutlinedButton(
       style: padding,
-      onPressed: () => showConnect(context, client, onScan: _scan, onServer: _useServer),
+      onPressed: () => showConnect(context, client, onScan: _scan),
       child: const Text('Ligar dispositivo', textAlign: TextAlign.center),
     );
     final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;

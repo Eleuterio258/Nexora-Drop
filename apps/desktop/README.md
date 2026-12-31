@@ -5,7 +5,7 @@ Aplicação **100% Rust** (egui e eframe). Um único executável: não precisa d
 ## Usar
 
 1. Abra o executável. No Windows, autorize o acesso a **redes privadas** quando a firewall perguntar.
-2. No telemóvel, aponte a câmara ao QR Code, ou digitalize-o com a [app Nexora Drop](../flutter_app/README.md).
+2. Outros computadores com o Nexora Drop e telemóveis com a [app](../flutter_app/README.md) aparecem sozinhos. Sem a app, aponte a câmara do telemóvel ao QR Code.
 3. Largue ficheiros ou pastas na janela e clique no dispositivo. Para receber, clique em **Aceitar**.
 
 Os ficheiros recebidos ficam em Transferências, na pasta Nexora Drop. Pode escolher outra na própria janela.
@@ -20,7 +20,9 @@ O executável serve a página web na porta 8787 (ou numa das nove seguintes, se 
 
 Os dados passam directamente entre o telemóvel e este computador, cifrados de ponta a ponta. O servidor só aceita endereços da rede local.
 
-As páginas **Entre dois PCs, por IP** usam o protocolo TCP anterior (`crates/tcp_transport`) e continuam disponíveis.
+Cada executável anuncia-se na rede (UDP, porta 48787). Quando dois se encontram, um liga-se ao servidor do outro e entra nele como dispositivo (`crates/web_host/src/remote.rs`).
+
+As páginas **Envio directo por IP** usam o protocolo TCP anterior (`crates/tcp_transport`) e continuam disponíveis.
 
 ## Compilar
 
@@ -55,5 +57,5 @@ npm run test:desktop       # transferências reais entre o motor em Rust e um Ch
 ## Limites conhecidos
 
 - O executável não está assinado: o Windows mostra um aviso do SmartScreen na primeira vez.
-- Dois computadores com a aplicação aberta não se vêem um ao outro. Num deles, abra no navegador o endereço que o outro mostra.
+- Se um computador não aparecer noutro, escreva o endereço dele no campo do código. Acontece quando a rede ou a firewall bloqueiam os anúncios.
 - Só funciona na rede local. Pela Internet, use o servidor descrito em `docs/WEB.md`.

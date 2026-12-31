@@ -2,8 +2,10 @@ package com.e258tech.nexora_drop
 
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -22,12 +24,29 @@ class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private var channel: MethodChannel? = null
     private var shared: List<Uri> = emptyList()
+    private var announcements: WifiManager.MulticastLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Depois de rodar ou de voltar da lista de recentes, o mesmo pedido já foi tratado.
         val replayed = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (!replayed) shared = sharedUris(intent)
         super.onCreate(savedInstanceState)
+    }
+
+    /** Alguns telemóveis descartam os anúncios da rede sem esta autorização, que gasta bateria. */
+    override fun onStart() {
+        super.onStart()
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+        announcements = wifi.createMulticastLock("nexora-drop").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    override fun onStop() {
+        announcements?.release()
+        announcements = null
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {

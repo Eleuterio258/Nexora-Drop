@@ -30,6 +30,9 @@ pub struct PeerInfo {
     pub kind: String,
     pub os: String,
     pub epoch: u64,
+    /// Identifica um executável, para o mesmo PC não aparecer duas vezes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
 }
 
 pub enum Outbound {
@@ -63,6 +66,7 @@ struct State {
 pub struct Hub {
     /// Endereço que os outros dispositivos conseguem abrir.
     share_origin: Option<String>,
+    instance: String,
     state: Arc<Mutex<State>>,
 }
 
@@ -77,6 +81,8 @@ pub struct Hello {
     os: String,
     #[serde(default)]
     visible: bool,
+    #[serde(default)]
+    instance: Option<String>,
 }
 
 /// Uma ligação aberta: `epoch` distingue-a de outra posterior do mesmo dispositivo.
@@ -88,6 +94,14 @@ pub struct Session {
 pub fn clean_text(value: &str, max: usize) -> String {
     let visible: String = value.chars().filter(|c| !c.is_control()).collect();
     visible.trim().chars().take(max).collect()
+}
+
+pub fn system_name() -> &'static str {
+    match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "Mac",
+        _ => "Linux",
+    }
 }
 
 fn random_code() -> String {
@@ -205,8 +219,9 @@ impl State {
 }
 
 impl Hub {
-    pub fn new(share_origin: Option<String>) -> Self {
+    pub fn new(share_origin: Option<String>, instance: String) -> Self {
         Self {
+            instance,
             share_origin,
             state: Arc::default(),
         }
@@ -245,6 +260,7 @@ impl Hub {
             // Aqui o "servidor" é um computador da mesma rede: não há tráfego de Internet a limitar.
             "relayMaxBytes": 1_u64 << 50,
             "shareOrigin": self.share_origin,
+            "instance": self.instance,
         })));
         let _ = out.send(Outbound::Json(json!({ "t": "peers", "peers": [] })));
         state.devices.insert(
@@ -281,6 +297,10 @@ impl Hub {
             },
             os: clean_text(&hello.os, 24),
             epoch: 0,
+            instance: hello
+                .instance
+                .clone()
+                .filter(|i| i.len() == 32 && i.bytes().all(|b| b.is_ascii_hexdigit())),
         };
         self.register(id, info, hello.visible, out)
     }
@@ -290,13 +310,9 @@ impl Hub {
             id: LOCAL_ID.to_owned(),
             name: name.to_owned(),
             kind: "computer".to_owned(),
-            os: match std::env::consts::OS {
-                "windows" => "Windows",
-                "macos" => "Mac",
-                _ => "Linux",
-            }
-            .to_owned(),
+            os: system_name().to_owned(),
             epoch: 0,
+            instance: Some(self.instance.clone()),
         };
         self.register(LOCAL_ID.to_owned(), info, visible, out);
     }
@@ -384,17 +400,21 @@ impl Hub {
     /// Marca a saída. O dispositivo só desaparece se não voltar em poucos segundos: ao abrir o
     /// selector de ficheiros, os telemóveis cortam a ligação por instantes.
     pub async fn disconnect(&self, session: Session) {
-        {
+        let grace = {
             let mut state = self.lock();
             match state.devices.get_mut(&session.id) {
                 Some(device) if device.info.epoch == session.epoch => {
                     device.out = None;
                     device.room.close();
+                    // As aplicações não têm esse problema: se saíram, saíram.
+                    device.info.instance.is_none()
                 }
                 _ => return,
             }
+        };
+        if grace {
+            tokio::time::sleep(RECONNECT_GRACE).await;
         }
-        tokio::time::sleep(RECONNECT_GRACE).await;
         let mut state = self.lock();
         if state
             .devices

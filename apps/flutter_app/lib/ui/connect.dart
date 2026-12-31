@@ -11,14 +11,15 @@ Future<void> showConnect(
   BuildContext context,
   DropClient client, {
   required Future<void> Function() onScan,
-  required Future<void> Function(Uri) onServer,
 }) async {
+  await client.refreshAddress();
   client.showCode();
+  if (!context.mounted) return;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (context) => _ConnectSheet(client: client, onScan: onScan, onServer: onServer),
+    builder: (context) => _ConnectSheet(client: client, onScan: onScan),
   );
   client.hideCode();
 }
@@ -26,8 +27,7 @@ Future<void> showConnect(
 class _ConnectSheet extends StatefulWidget {
   final DropClient client;
   final Future<void> Function() onScan;
-  final Future<void> Function(Uri) onServer;
-  const _ConnectSheet({required this.client, required this.onScan, required this.onServer});
+  const _ConnectSheet({required this.client, required this.onScan});
 
   @override
   State<_ConnectSheet> createState() => _ConnectSheetState();
@@ -56,7 +56,7 @@ class _ConnectSheetState extends State<_ConnectSheet> {
       listenable: widget.client,
       builder: (context, _) {
         final code = widget.client.code;
-        final server = widget.client.server!;
+        final origin = widget.client.codeOrigin;
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + MediaQuery.viewInsetsOf(context).bottom),
           child: Column(
@@ -89,13 +89,20 @@ class _ConnectSheetState extends State<_ConnectSheet> {
                 ],
               ),
               const SizedBox(height: 28),
-              Text('Ou mostre este código ao outro', style: text.titleMedium),
+              Text('Ou mostre este ao outro', style: text.titleMedium),
+              const SizedBox(height: 4),
+              Text(
+                origin == null
+                    ? 'Este dispositivo não está numa rede Wi-Fi. Ligue-o à do outro, ou ligue o outro ao seu ponto de acesso.'
+                    : 'Serve para a app e para a câmara: sem a app instalada, abre a página no navegador.',
+                style: TextStyle(color: c.soft),
+              ),
               const SizedBox(height: 12),
-              Row(
+              if (origin != null) Row(
                 children: [
                   if (code != null)
                     QrImageView(
-                      data: '$server/#c=$code',
+                      data: '$origin/#c=$code',
                       size: 148,
                       backgroundColor: Colors.white,
                       padding: const EdgeInsets.all(14),
@@ -122,23 +129,41 @@ class _ConnectSheetState extends State<_ConnectSheet> {
                             ),
                           ),
                         ),
-                        Text('em ${server.authority}', style: TextStyle(color: c.soft)),
+                        Text('em $origin', style: TextStyle(color: c.soft)),
                       ],
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 20),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                  onPressed: () async {
-                    final next = await askServer(context, server);
-                    if (next != null) await widget.onServer(next);
-                  },
-                  child: const Text('Mudar de servidor'),
-                ),
+              Wrap(
+                spacing: 20,
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    onPressed: () async {
+                      final address = await askServer(
+                        context,
+                        title: 'Endereço do outro dispositivo',
+                        help: 'É o endereço que aparece por baixo do código, no outro ecrã.',
+                      );
+                      if (address == null) return;
+                      widget.client.connectTo(address);
+                      if (context.mounted) Navigator.pop(context);
+                    },
+                    child: const Text('Escrever o endereço'),
+                  ),
+                  if (widget.client.server != null)
+                    TextButton(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: () {
+                        widget.client
+                          ..useServer(null)
+                          ..onServerChanged?.call(null);
+                      },
+                      child: Text('Deixar de usar ${widget.client.server!.host}'),
+                    ),
+                ],
               ),
             ],
           ),
@@ -160,13 +185,13 @@ Future<String?> askName(BuildContext context, String current) => showDialog<Stri
   ),
 );
 
-Future<Uri?> askServer(BuildContext context, Uri? current) => showDialog<Uri>(
+Future<Uri?> askServer(BuildContext context, {required String title, required String help}) => showDialog<Uri>(
   context: context,
   builder: (_) => _TextDialog(
-    title: 'Endereço do servidor',
-    initial: current?.toString() ?? '',
+    title: title,
+    initial: '',
     hint: '192.168.1.20:8787',
-    help: 'É o endereço que aparece por baixo do código, no computador.',
+    help: help,
     action: 'Ligar',
     keyboard: TextInputType.url,
     parse: parseServer,

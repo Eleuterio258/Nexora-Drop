@@ -31,8 +31,7 @@ class _FakeClient extends DropClient {
       );
   void refresh() => notifyListeners();
   void ready({List<Peer> peers = const [_pc, _phone]}) {
-    server = Uri.parse('http://192.168.1.20:8787');
-    online = true;
+    address = Uri.parse('http://192.168.1.20:8787');
     this.peers = peers;
   }
 
@@ -51,6 +50,9 @@ class _FakeClient extends DropClient {
 
   @override
   void showCode() => code = '381012';
+
+  @override
+  Future<void> refreshAddress() async {}
 }
 
 Transfer _transfer(int key, Peer peer, bool sending, TransferState state, List<(String, int)> files, {double progress = 0}) {
@@ -99,14 +101,17 @@ void main() {
     });
   }
 
-  testWidgets('primeira abertura pede o QR Code e aceita um endereço', (tester) async {
+  testWidgets('primeira abertura não pede servidor; aceita um endereço escrito', (tester) async {
+    client.ready(peers: const []);
     await show(tester);
-    expect(find.text('Digitalizar QR Code'), findsOneWidget);
+    expect(find.text('Abra o Nexora Drop no outro dispositivo'), findsOneWidget);
     await shot(tester, 'app-inicio');
+    await tester.tap(find.text('Ligar dispositivo'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Escrever o endereço'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'não é');
-    await tester.tap(find.text('Ligar'));
+    await tester.enterText(find.byType(TextField).last, 'não é');
+    await tester.tap(find.text('Ligar').last);
     await tester.pumpAndSettle();
     expect(find.textContaining('não é válido'), findsOneWidget);
   });

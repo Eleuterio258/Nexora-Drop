@@ -17,7 +17,8 @@
     "test": "npm test -w @nexora/signaling && npm test -w @nexora/web",
     "test:e2e": "npm run test:e2e -w @nexora/web",
     "test:interop": "npm run test:interop -w @nexora/web",
-    "test:desktop": "npm run test:desktop -w @nexora/web"
+    "test:desktop": "npm run test:desktop -w @nexora/web",
+    "build:mobile": "npm run build -w @nexora/web && node apps/flutter_app/tool/copy_web.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.0.0"

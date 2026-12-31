@@ -4,6 +4,7 @@
 mod engine;
 mod files;
 mod hub;
+mod remote;
 mod server;
 
 pub use hub::PeerInfo;
@@ -104,14 +105,22 @@ pub struct View {
 
 #[derive(Debug)]
 pub enum Command {
-    Send { peer: String, paths: Vec<PathBuf> },
+    Send {
+        peer: String,
+        paths: Vec<PathBuf>,
+    },
     Accept(u64),
     Reject(u64),
     Cancel(u64),
     Retry(u64),
     Dismiss(u64),
     Join(String),
-    Profile { name: String, visible: bool },
+    /// Liga ao Nexora Drop de outro computador, pelo endereço que ele mostra.
+    Connect(String),
+    Profile {
+        name: String,
+        visible: bool,
+    },
     Folder(PathBuf),
 }
 
@@ -141,6 +150,18 @@ pub fn lan_address() -> Option<Ipv4Addr> {
     }
 }
 
+/// "192.168.1.20", "192.168.1.20:8787" ou "http://192.168.1.20:8787/". Só a rede local.
+fn parse_address(text: &str) -> Option<SocketAddr> {
+    let text = text.trim();
+    let text = text.strip_prefix("http://").unwrap_or(text);
+    let text = text.split(['/', '#']).next()?;
+    let address = text
+        .parse()
+        .or_else(|_| text.parse().map(|ip| SocketAddr::new(ip, DEFAULT_PORT)))
+        .ok()?;
+    server::is_local(address.ip()).then_some(address)
+}
+
 async fn bind(first: u16) -> anyhow::Result<TcpListener> {
     let last = first.saturating_add(9);
     for port in first..=last {
@@ -166,7 +187,8 @@ impl Host {
         let share_origin = settings
             .share_origin
             .or_else(|| lan_address().map(|ip| format!("http://{ip}:{port}")));
-        let hub = hub::Hub::new(share_origin);
+        let instance = web_protocol::random_hex::<16>();
+        let hub = hub::Hub::new(share_origin, instance.clone());
         let view = Arc::new(Mutex::new(View {
             name: settings.name.clone(),
             visible: settings.visible,
@@ -177,13 +199,17 @@ impl Host {
         let (commands, received) = mpsc::unbounded_channel();
         hub.connect_local(&settings.name, settings.visible, out);
         runtime.spawn(server::serve(listener, hub.clone()));
+        let (finder, found) = mpsc::unbounded_channel();
+        runtime.spawn(remote::discover(instance.clone(), port, finder));
         runtime.spawn(engine::run(
             hub,
+            instance,
             view.clone(),
             Arc::new(wake),
             settings.folder,
             inbox,
             received,
+            found,
         ));
         Ok(Self {
             view,

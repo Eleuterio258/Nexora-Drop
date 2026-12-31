@@ -17,6 +17,10 @@ fn main() -> anyhow::Result<()> {
     };
     let host = Host::start(runtime.handle(), settings, || {})?;
     println!("porta {}, pasta {}", host.port(), folder.display());
+    // Liga a outra app, em vez de esperar que ela se ligue.
+    if let Ok(address) = env::var("CONNECT") {
+        host.send(Command::Connect(address));
+    }
     let mut returned = HashSet::new();
     loop {
         std::thread::sleep(Duration::from_millis(20));
