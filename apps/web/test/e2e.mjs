@@ -47,6 +47,10 @@ async function open(name, options = {}, query = '', hash = '', origin = URL_) {
   const page = await context.newPage();
   page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && problems.push(`${name}: ${m.text()}`));
+  page.codes = 0;
+  page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => {
+    if (typeof payload === 'string' && payload.startsWith('{"t":"code"')) page.codes++;
+  }));
   await page.goto(origin + query + hash);
   return page;
 }
@@ -134,6 +138,8 @@ try {
         data.fill(0, at, at + 3);
       }
     const code = (await page.locator('.code').innerText()).replace(/\D/g, '');
+    await page.waitForTimeout(300);
+    assert.equal(page.codes, 1, 'um segundo código anula o que já está no ecrã');
     assert.equal(decodeQR({ width: side, height: side, data }), `${LAN}#c=${code}`);
     await page.context().close();
   });

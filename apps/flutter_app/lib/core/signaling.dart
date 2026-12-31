@@ -109,12 +109,13 @@ class Signaling {
     }
   }
 
-  /// Os pedidos do utilizador esperam pela ligação; os sinais entre dispositivos perdem a validade.
+  /// Só o código escrito pela pessoa espera pela ligação. Os sinais perdem a validade, e o código
+  /// próprio é pedido quando a ligação abre: pedi-lo duas vezes anularia o que já está no ecrã.
   void send(Json message) {
     final ws = _ws;
     if (_online && ws != null) {
       ws.add(jsonEncode(message));
-    } else if (message['t'] == 'code-create' || message['t'] == 'code-join') {
+    } else if (message['t'] == 'code-join') {
       _queue.add(message);
     }
   }

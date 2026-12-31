@@ -170,7 +170,6 @@ class DropClient extends ChangeNotifier {
       onRelay: (from, data) => _links[from]?.receiveRelay(data),
       onStatus: _onStatus,
     );
-    if (_wantCode) _signaling!.send({'t': 'code-create'});
     _changed();
   }
 

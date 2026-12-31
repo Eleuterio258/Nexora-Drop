@@ -94,10 +94,13 @@ export class Signaling {
     };
   }
 
-  /** Os pedidos do utilizador esperam pela ligação; os sinais entre dispositivos perdem a validade. */
+  /**
+   * Só o código escrito pela pessoa espera pela ligação. Os sinais perdem a validade, e o código
+   * próprio é pedido quando a ligação abre: pedi-lo duas vezes anularia o que já está no ecrã.
+   */
   send(msg: ClientMessage): void {
     if (this.online && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
-    else if (msg.t === 'code-create' || msg.t === 'code-join') this.queue.push(msg);
+    else if (msg.t === 'code-join') this.queue.push(msg);
   }
 
   relay(to: string, data: Uint8Array): boolean {
