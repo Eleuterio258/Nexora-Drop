@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/protocol",
+  "crates/chunk_manager",
+  "crates/crypto_engine",
+  "crates/session_manager",
+  "crates/transfer_engine",
+  "crates/drop_core",
+  "packages/nexora_bridge",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.78"
+
+[workspace.dependencies]
+anyhow = "1"
+blake3 = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+flutter_rust_bridge = "=2.11.1"
