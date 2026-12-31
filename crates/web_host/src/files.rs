@@ -95,6 +95,9 @@ pub async fn write_all(
     let mut unacked = 0;
     let mut failure = None;
     while let Some(work) = inbox.recv().await {
+        if inbox.is_closed() {
+            break; // cancelada: não vale a pena escrever o que ainda está na fila
+        }
         let result = step(
             key,
             &folder,

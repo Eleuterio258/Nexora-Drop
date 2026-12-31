@@ -40,3 +40,7 @@ tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 flutter_rust_bridge = "=2.11.1"
+
+# Sem optimização, a cifra é dezenas de vezes mais lenta e as transferências arrastam-se ao desenvolver.
+[profile.dev.package."*"]
+opt-level = 2

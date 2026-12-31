@@ -67,8 +67,9 @@ try {
   await send([big]);
   await page.waitForFunction(() => /^[1-9]\d?%$/.test(document.querySelector('.device .label')?.textContent ?? ''));
   await page.getByRole('button', { name: 'Cancelar' }).click();
-  await page.waitForTimeout(500);
-  assert.deepEqual(readdirSync(folder).filter((f) => f.startsWith('.nexora') || f.startsWith('grande')), []);
+  const leftovers = () => readdirSync(folder).filter((f) => f.startsWith('.nexora') || f.startsWith('grande'));
+  for (let i = 0; i < 50 && leftovers().length > 0; i++) await page.waitForTimeout(100);
+  assert.deepEqual(leftovers(), []);
   await send([again]);
   await accept.click();
   console.log('ok  cancelar limpa o ficheiro incompleto e a ligação continua boa');
