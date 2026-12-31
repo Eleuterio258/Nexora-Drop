@@ -20,7 +20,7 @@ pub const DEFAULT_PORT: u16 = 45_454;
 pub const CHUNK_SIZE: usize = 256 * 1024;
 const MAX_HEADER_SIZE: u32 = 64 * 1024;
 const MAX_FILE_SIZE: u64 = 100 * 1024 * 1024 * 1024;
-const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);\nconst HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);\nconst TRANSFER_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransferDirection {
@@ -56,7 +56,7 @@ pub enum TransferEvent {
     },
 }
 
-type EventSender = mpsc::UnboundedSender<TransferEvent>;
+pub type EventSender = mpsc::UnboundedSender<TransferEvent>;
 
 #[derive(Serialize, Deserialize)]
 struct OfferEnvelope {
@@ -154,7 +154,11 @@ async fn send_file_inner(
         .to_owned();
     validate_file_name(&file_name)?;
 
-    let digest = chunk_manager::hash_file(source).context("não foi possível calcular BLAKE3")?;
+    let hash_path = source.to_path_buf();
+    let digest = tokio::task::spawn_blocking(move || chunk_manager::hash_file(hash_path))
+        .await
+        .context("a tarefa de hash terminou inesperadamente")?
+        .context("não foi possível calcular BLAKE3")?;
     let transfer_id = Uuid::new_v4();
     let offer = FileOffer {
         transfer_id,
@@ -266,10 +270,10 @@ async fn receive_one(
     pairing_code: &str,
     events: &EventSender,
 ) -> Result<()> {
-    let header_len = stream.read_u32().await.context("cabeçalho não recebido")?;
+    let header_len = timeout(HANDSHAKE_TIMEOUT, stream.read_u32())\n        .await\n        .context("tempo limite à espera do cabeçalho")?\n        .context("cabeçalho não recebido")?;
     ensure!(header_len > 0 && header_len <= MAX_HEADER_SIZE, "tamanho de cabeçalho inválido");
     let mut header = vec![0_u8; header_len as usize];
-    stream.read_exact(&mut header).await?;
+    timeout(HANDSHAKE_TIMEOUT, stream.read_exact(&mut header))\n        .await\n        .context("tempo limite ao receber a oferta")??;
 
     let envelope: OfferEnvelope = serde_json::from_slice(&header).context("oferta inválida")?;
     validate_offer(&envelope.offer)?;
@@ -378,7 +382,7 @@ async fn receive_chunks(
         let plain_len = remaining.min(CHUNK_SIZE as u64) as usize;
         let cipher_len = plain_len + 16;
         let mut ciphertext = vec![0_u8; cipher_len];
-        stream.read_exact(&mut ciphertext).await.context("ligação interrompida durante a recepção")?;
+        timeout(TRANSFER_IDLE_TIMEOUT, stream.read_exact(&mut ciphertext))\n            .await\n            .context("a transferência ficou inactiva durante demasiado tempo")?\n            .context("ligação interrompida durante a recepção")?;
 
         let plaintext = crypto_engine::decrypt_chunk(key, &offer.transfer_id, index, &ciphertext)
             .context("bloco não autenticado; possível adulteração")?;
