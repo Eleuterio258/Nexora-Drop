@@ -1,0 +1,11 @@
+/target/
+/.dart_tool/
+/build/
+/.flutter-plugins
+/.flutter-plugins-dependencies
+*.lock.tmp
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
