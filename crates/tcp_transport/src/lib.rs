@@ -512,7 +512,12 @@ mod tests {
             event_tx.clone(),
         ));
 
-        let sender = tokio::spawn(send_file(address, source.clone(), &code, event_tx.clone()));
+        let sender_code = code.clone();
+        let sender_events = event_tx.clone();
+        let sender_source = source.clone();
+        let sender = tokio::spawn(async move {
+            send_file(address, sender_source, &sender_code, sender_events).await
+        });
 
         let incoming = loop {
             match event_rx.recv().await.unwrap() {
