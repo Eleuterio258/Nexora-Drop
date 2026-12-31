@@ -4,7 +4,7 @@ App Flutter que troca ficheiros com a [versão web](../../docs/WEB.md) e com out
 
 ## Usar
 
-1. Ligue o servidor no computador (`npm install`, `npm run build`, `npm start`, na raiz do repositório) e abra a página que ele indica.
+1. Abra a [aplicação para computador](../desktop/README.md), que mostra o QR Code. Em alternativa, ligue o servidor (`npm install`, `npm run build`, `npm start`, na raiz do repositório) e abra a página que ele indica.
 2. Na app, toque em **Digitalizar QR Code** e aponte ao código da página. A app guarda o endereço do servidor.
 3. A partir daí, quem estiver na mesma rede aparece sozinho.
 
@@ -51,6 +51,5 @@ npm run test:interop            # na raiz: transferências reais entre a app e u
 ## Limites conhecidos
 
 - A app tem de estar aberta para receber: não há notificações nem transferências em segundo plano.
-- Não comunica com a aplicação desktop, que usa outro protocolo.
 - No iPhone, não aparece no menu Partilhar das outras aplicações.
 - Não envia pastas inteiras, mas recebe-as com a estrutura.

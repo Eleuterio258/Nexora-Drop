@@ -3,10 +3,10 @@ name: Web CI
 on:
   push:
     branches: [main]
-    paths: [apps/web/**, apps/flutter_app/**, server/**, package.json, package-lock.json, .github/workflows/web-ci.yml]
+    paths: [apps/web/**, crates/web_host/**, crates/web_protocol/**, apps/flutter_app/**, server/**, package.json, package-lock.json, .github/workflows/web-ci.yml]
   pull_request:
     branches: [main]
-    paths: [apps/web/**, apps/flutter_app/**, server/**, package.json, package-lock.json, .github/workflows/web-ci.yml]
+    paths: [apps/web/**, crates/web_host/**, crates/web_protocol/**, apps/flutter_app/**, server/**, package.json, package-lock.json, .github/workflows/web-ci.yml]
 
 permissions:
   contents: read
@@ -32,3 +32,9 @@ jobs:
           cache: true
       - name: Transfers between the mobile application and a browser
         run: npm run test:interop
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Transfers between the Rust engine and a browser
+        run: |
+          cargo build --locked -p web_host --example echo
+          npm run test:desktop

@@ -16,7 +16,8 @@
     "typecheck": "npm run typecheck -w @nexora/web && npm run typecheck -w @nexora/signaling",
     "test": "npm test -w @nexora/signaling && npm test -w @nexora/web",
     "test:e2e": "npm run test:e2e -w @nexora/web",
-    "test:interop": "npm run test:interop -w @nexora/web"
+    "test:interop": "npm run test:interop -w @nexora/web",
+    "test:desktop": "npm run test:desktop -w @nexora/web"
   },
   "devDependencies": {
     "concurrently": "^9.0.0"

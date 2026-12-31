@@ -9,6 +9,8 @@ members = [
   "crates/transfer_engine",
   "crates/tcp_transport",
   "crates/drop_core",
+  "crates/web_protocol",
+  "crates/web_host",
   "packages/nexora_bridge",
 ]
 
@@ -20,14 +22,21 @@ rust-version = "1.95"
 
 [workspace.dependencies]
 anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 blake3 = "1"
 chacha20poly1305 = "0.10"
 clap = { version = "4", features = ["derive"] }
 eframe = "=0.38.1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = "0.3"
+hex = "0.4"
+hkdf = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 subtle = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 flutter_rust_bridge = "=2.11.1"

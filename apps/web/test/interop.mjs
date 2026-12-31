@@ -10,7 +10,9 @@ import { chromium } from 'playwright';
 const PORT = 18788;
 const url = `http://localhost:${PORT}`;
 const root = fileURLToPath(new URL('../../..', import.meta.url));
-const server = spawn(process.execPath, ['server/signaling/dist/index.js'], {
+// NEXORA_SERVER_BIN corre os mesmos testes contra o servidor em Rust.
+const bin = process.env.NEXORA_SERVER_BIN;
+const server = spawn(bin || process.execPath, bin ? [] : ['server/signaling/dist/index.js'], {
   cwd: root, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STUN_URLS: '' },
 });
 process.once('exit', () => server.kill());

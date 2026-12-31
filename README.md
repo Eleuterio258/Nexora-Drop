@@ -15,7 +15,7 @@ Cross-platform file transfer application inspired by AirDrop, with a shared **Ru
 
 Desktop is a native Rust application. It does not embed Flutter, Dart, Electron, Tauri, Node.js or a browser runtime.
 
-The Web target uses browser APIs for file access and WebRTC, with a small Node.js signaling server. It does not use the Rust crates yet and does not interoperate with the desktop TCP protocol.
+The Web target uses browser APIs for file access and WebRTC, with a small Node.js signaling server. The same protocol is implemented in Rust by `crates/web_protocol`, which lets the desktop application exchange files with browsers.
 
 ## Run the web application
 
@@ -42,6 +42,8 @@ crates/
   crypto_engine/            Pairing key derivation and ChaCha20-Poly1305
   session_manager/          Transfer session state
   protocol/                 Wire protocol types
+  web_protocol/             Web/mobile protocol: key agreement, encryption, framing
+  web_host/                 Embedded web server, device discovery and transfer engine
 packages/
   nexora_bridge/            flutter_rust_bridge API for mobile
 server/
@@ -52,7 +54,7 @@ docs/                       Technical documentation
 
 ## Current implementation
 
-- Native Rust desktop shell with egui/eframe.
+- Native Rust desktop application with egui/eframe. A single executable serves the web page on the local network and exchanges files with browsers and with the mobile application. See [apps/desktop/README.md](apps/desktop/README.md).
 - Desktop drag-and-drop file intake and file queue.
 - Rust Core file inspection and BLAKE3 integrity calculation.
 - **Encrypted LAN file transfer over TCP**, with temporary pairing code and explicit receiver approval.
@@ -83,6 +85,7 @@ sudo apt-get install -y pkg-config libxcb-render0-dev libxcb-shape0-dev \
 From the repository root:
 
 ```bash
+npm ci && npm run build   # the web page is embedded in the executable
 cargo run -p nexora_drop_desktop
 ```
 

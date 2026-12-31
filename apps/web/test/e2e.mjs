@@ -28,7 +28,9 @@ const make = (name, size) => {
   return { path, name, sha: sha(data) };
 };
 
-const server = spawn(process.execPath, ['server/signaling/dist/index.js'], {
+// NEXORA_SERVER_BIN corre os mesmos testes contra o servidor em Rust.
+const bin = process.env.NEXORA_SERVER_BIN;
+const server = spawn(bin || process.execPath, bin ? [] : ['server/signaling/dist/index.js'], {
   cwd: root, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STUN_URLS: '', PUBLIC_URL: LAN },
 });
 await new Promise((ok, fail) => {
@@ -109,7 +111,7 @@ try {
     const big = make('grande.bin', 150_000_000);
     await sendTo(pc, 'Telefone da Ana', [big]);
     await phone.getByRole('button', { name: 'Aceitar', exact: true }).click();
-    await pc.waitForFunction(() => /^[1-9]\d?%$/.test(document.querySelector('.device .label')?.textContent ?? ''));
+    await pc.waitForFunction(() => [...document.querySelectorAll('.device .label')].some((l) => /^[1-9]\d?%$/.test(l.textContent)));
     await shot(pc, 'pc-progresso');
     await shot(phone, 'telemovel-progresso');
     await phone.getByRole('button', { name: 'Cancelar' }).click();
@@ -187,7 +189,7 @@ try {
   await step('o outro dispositivo fecha a página a meio', async () => {
     await sendTo(pc, 'Telefone da Ana', [make('perdido.bin', 150_000_000)]);
     await phone.getByRole('button', { name: 'Aceitar', exact: true }).click();
-    await pc.waitForFunction(() => /^[1-9]\d?%$/.test(document.querySelector('.device .label')?.textContent ?? ''));
+    await pc.waitForFunction(() => [...document.querySelectorAll('.device .label')].some((l) => /^[1-9]\d?%$/.test(l.textContent)));
     await phone.context().close();
     await pc.getByText(/A ligação caiu/).waitFor({ timeout: 30_000 });
     await pc.getByRole('button', { name: 'Enviar de novo' }).first().waitFor();
