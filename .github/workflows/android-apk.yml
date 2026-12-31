@@ -55,15 +55,17 @@ jobs:
           channel: stable
           cache: true
 
-      # The Android runner has not yet been committed to the mobile scaffold.
-      # Generate it in the CI workspace so the workflow can produce an APK now.
-      - name: Generate Android project
-        working-directory: apps/flutter_app
-        run: flutter create --platforms=android --org com.e258tech --project-name nexora_drop .
-
       - name: Install Flutter dependencies
         working-directory: apps/flutter_app
         run: flutter pub get
+
+      - name: Analyze
+        working-directory: apps/flutter_app
+        run: flutter analyze
+
+      - name: Test
+        working-directory: apps/flutter_app
+        run: flutter test
 
       - name: Build release APK
         working-directory: apps/flutter_app

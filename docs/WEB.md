@@ -67,7 +67,7 @@ O estado vive em memória: use uma única instância.
 
 ## Limites conhecidos
 
-- A versão web **não comunica com a aplicação desktop**, que usa o protocolo TCP do núcleo Rust.
+- A versão web comunica com a [app móvel](../apps/flutter_app/README.md), mas **não com a aplicação desktop**, que usa o protocolo TCP do núcleo Rust.
 - Uma transferência interrompida recomeça no ficheiro em que parou, não a meio dele.
 - Sem gravação em pasta, o ficheiro fica no navegador até ser guardado. Acima de 1 GB, a página avisa.
 - Os telemóveis suspendem páginas em segundo plano: mantenha o ecrã na página durante a transferência.

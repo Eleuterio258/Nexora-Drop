@@ -172,8 +172,11 @@ export class PeerLink {
     this.opt.onReady();
   }
 
+  /** Passa pela fila dos sinais: os primeiros blocos podem chegar antes de o pedido `relay` ser tratado. */
   receiveRelay(data: Uint8Array): void {
-    if (this.transport === 'relay') this.receive(data);
+    this.chain = this.chain.then(() => {
+      if (this.transport === 'relay') this.receive(data);
+    });
   }
 
   private receive(data: Uint8Array): void {

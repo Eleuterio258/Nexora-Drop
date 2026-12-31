@@ -6,8 +6,8 @@ Cross-platform file transfer application inspired by AirDrop, with a shared **Ru
 
 | Target | UI | Core |
 |---|---|---|
-| Android | Flutter | Rust via flutter_rust_bridge |
-| iOS | Flutter | Rust via flutter_rust_bridge |
+| Android | Flutter | Dart implementation of the web protocol |
+| iOS | Flutter | Dart implementation of the web protocol |
 | Windows | **100% Rust + egui/eframe** | Rust, linked directly |
 | Linux | **100% Rust + egui/eframe** | Rust, linked directly |
 | macOS | **100% Rust + egui/eframe** | Rust, linked directly |
@@ -59,15 +59,16 @@ docs/                       Technical documentation
 - Per-transfer key derivation and ChaCha20-Poly1305 authenticated encryption for each chunk.
 - Receiver-side BLAKE3 verification and collision-safe destination naming.
 - Rust CLI for local inspection and chunked local copy.
-- flutter_rust_bridge API surface and Flutter mobile UI scaffold.
+- Flutter mobile application compatible with the web application (WebRTC, QR pairing, encrypted relay).
+- flutter_rust_bridge API surface (not used by the mobile application yet).
 
 The LAN transport is an initial implementation for trusted local networks. It requires the sender to enter the receiver's IP address, TCP port and temporary pairing code. It does not yet provide automatic device discovery, QR pairing, Internet relay, transfer resume or a production-ready release pipeline.
 
 ## Requirements
 
 - Rust stable **1.95 or newer**
-- Flutter stable SDK for Android/iOS mobile development
-- flutter_rust_bridge_codegen 2.x for mobile bindings
+- Flutter 3.50 or newer for Android/iOS mobile development
+- Node.js 22.18 or newer for the web application and its server
 
 On Ubuntu, install desktop build dependencies:
 
@@ -127,21 +128,11 @@ The **Android APK** workflow builds the release APK when relevant changes are pu
 
 Pushing a version tag beginning with `v` (for example `v0.1.0-alpha.1`) also triggers the build and publishes the APK as a pre-release automatically.
 
-The workflow generates the Android project files in its temporary CI workspace because the Android runner is not yet committed to this repository. The APK is the current Flutter mobile UI scaffold: file picking, QR pairing and transfer operations are not yet connected to the Rust Core, so it is not yet a feature-complete mobile client. GitHub Actions artifacts are retained for 30 days; published Releases remain available until removed.
+The APK is signed with a development key generated on each CI machine, so a new build cannot be installed over a previous one until a release key is configured. GitHub Actions artifacts are retained for 30 days; published Releases remain available until removed.
 
-## Generate Flutter Mobile bindings
+## Mobile application
 
-From the repository root:
-
-```bash
-cargo install flutter_rust_bridge_codegen --version 2.11.1 --locked
-flutter_rust_bridge_codegen generate
-cd apps/flutter_app
-flutter pub get
-flutter run
-```
-
-The Flutter application is for Android and iOS. Do not create or use Flutter Windows, macOS or Linux runners for Nexora Drop Desktop.
+The Flutter app for Android and iOS exchanges files with the web application and with other phones, through the same server and protocol. See [apps/flutter_app/README.md](apps/flutter_app/README.md) (Portuguese) for building, signing and limits. Do not create Flutter Windows, macOS or Linux runners in this repository.
 
 ## Security and networking notes
 

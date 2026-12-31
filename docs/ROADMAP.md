@@ -36,12 +36,15 @@
 
 ## MVP 4 — mobile and web clients
 - [ ] Generate and compile Flutter Rust bindings
-- [ ] Flutter mobile file picker and destination permissions
-- [ ] QR scanning and mobile receiver approval
+- [ ] Move the web/mobile protocol to a Rust crate shared through bindings and WASM
+- [x] Flutter mobile file picker and destination permissions
+- [x] QR scanning and mobile receiver approval
+- [x] Transfers between the mobile and web applications
+- [ ] Background transfers and notifications on mobile
 - [x] React + TypeScript + Vite web application
 - [ ] WASM-compatible core subset
 - [x] Browser WebRTC adapter and browser file APIs
-- [ ] Interoperability between web and native applications
+- [ ] Interoperability between the web/mobile protocol and the desktop application
 
 ## MVP 5 — production hardening
 - [ ] Fuzzing and protocol limits

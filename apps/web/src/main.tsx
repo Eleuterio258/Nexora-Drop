@@ -4,4 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { DropClient } from './lib/client.ts';
 
-createRoot(document.getElementById('root')!).render(<App client={new DropClient()} />);
+const client = new DropClient();
+// Usado só pelos testes de `test/interop.mjs`; a página já controla este objecto, por isso não abre nenhum acesso novo.
+if (new URLSearchParams(location.search).has('interop')) Object.assign(window, { nexora: client });
+createRoot(document.getElementById('root')!).render(<App client={client} />);

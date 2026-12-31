@@ -3,10 +3,10 @@ name: Web CI
 on:
   push:
     branches: [main]
-    paths: [apps/web/**, server/**, package.json, package-lock.json, .github/workflows/web-ci.yml]
+    paths: [apps/web/**, apps/flutter_app/**, server/**, package.json, package-lock.json, .github/workflows/web-ci.yml]
   pull_request:
     branches: [main]
-    paths: [apps/web/**, server/**, package.json, package-lock.json, .github/workflows/web-ci.yml]
+    paths: [apps/web/**, apps/flutter_app/**, server/**, package.json, package-lock.json, .github/workflows/web-ci.yml]
 
 permissions:
   contents: read
@@ -26,3 +26,9 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Transfers between the mobile application and a browser
+        run: npm run test:interop
