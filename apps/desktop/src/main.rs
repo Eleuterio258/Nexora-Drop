@@ -1,14 +1,7 @@
 use eframe::egui;
 use std::{collections::HashMap, net::SocketAddr, path::PathBuf};
-use tcp_transport::{
-    IncomingTransferOffer, TransferDirection, TransferEvent, DEFAULT_PORT,
-};
-use tokio::{
-    net::TcpListener,
-    runtime::Runtime,
-    sync::mpsc,
-    task::JoinHandle,
-};
+use tcp_transport::{IncomingTransferOffer, TransferDirection, TransferEvent, DEFAULT_PORT};
+use tokio::{net::TcpListener, runtime::Runtime, sync::mpsc, task::JoinHandle};
 use uuid::Uuid;
 
 fn main() -> eframe::Result {
@@ -231,13 +224,7 @@ impl DesktopApp {
             let result = async {
                 tokio::fs::create_dir_all(&destination).await?;
                 let listener = TcpListener::bind(address).await?;
-                tcp_transport::serve(
-                    listener,
-                    destination,
-                    pairing_code,
-                    event_tx.clone(),
-                )
-                .await
+                tcp_transport::serve(listener, destination, pairing_code, event_tx.clone()).await
             }
             .await;
 
@@ -268,7 +255,8 @@ impl DesktopApp {
             }
         };
         if uuid::Uuid::parse_str(self.pairing_code_input.trim()).is_err() {
-            self.status = "Introduza o código de emparelhamento apresentado pelo receptor".to_owned();
+            self.status =
+                "Introduza o código de emparelhamento apresentado pelo receptor".to_owned();
             return;
         }
         if self.files.is_empty() {
@@ -326,37 +314,43 @@ impl DesktopApp {
         } else {
             let mut inspect_index = None;
             let mut remove_index = None;
-            egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-                for (index, file) in self.files.iter().enumerate() {
-                    egui::Frame::group(ui.style()).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.strong(&file.name);
-                                ui.small(format!("{} · {} bytes", file.path.display(), file.size));
+            egui::ScrollArea::vertical()
+                .max_height(240.0)
+                .show(ui, |ui| {
+                    for (index, file) in self.files.iter().enumerate() {
+                        egui::Frame::group(ui.style()).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.strong(&file.name);
+                                    ui.small(format!(
+                                        "{} · {} bytes",
+                                        file.path.display(),
+                                        file.size
+                                    ));
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui.button("Remover").clicked() {
+                                            remove_index = Some(index);
+                                        }
+                                        if ui.button("Verificar BLAKE3").clicked() {
+                                            inspect_index = Some(index);
+                                        }
+                                    },
+                                );
                             });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.button("Remover").clicked() {
-                                        remove_index = Some(index);
-                                    }
-                                    if ui.button("Verificar BLAKE3").clicked() {
-                                        inspect_index = Some(index);
-                                    }
-                                },
-                            );
-                        });
 
-                        if let Some(digest) = &file.digest {
-                            ui.small(format!("BLAKE3: {digest}"));
-                        }
-                        if let Some(error) = &file.error {
-                            ui.colored_label(egui::Color32::LIGHT_RED, error);
-                        }
-                    });
-                    ui.add_space(6.0);
-                }
-            });
+                            if let Some(digest) = &file.digest {
+                                ui.small(format!("BLAKE3: {digest}"));
+                            }
+                            if let Some(error) = &file.error {
+                                ui.colored_label(egui::Color32::LIGHT_RED, error);
+                            }
+                        });
+                        ui.add_space(6.0);
+                    }
+                });
 
             if let Some(index) = inspect_index {
                 let path = self.files[index].path.clone();
@@ -400,7 +394,10 @@ impl DesktopApp {
         });
         ui.add_space(8.0);
         if ui
-            .add_enabled(!self.files.is_empty(), egui::Button::new("Enviar ficheiros"))
+            .add_enabled(
+                !self.files.is_empty(),
+                egui::Button::new("Enviar ficheiros"),
+            )
             .clicked()
         {
             self.send_selected_files();
@@ -503,12 +500,20 @@ impl DesktopApp {
                     ui.horizontal(|ui| {
                         ui.strong(&row.file_name);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let label = if row.completed { "Concluída" } else { "Em curso" };
+                            let label = if row.completed {
+                                "Concluída"
+                            } else {
+                                "Em curso"
+                            };
                             ui.label(label);
                         });
                     });
                     let fraction = if row.total == 0 {
-                        if row.completed { 1.0 } else { 0.0 }
+                        if row.completed {
+                            1.0
+                        } else {
+                            0.0
+                        }
                     } else {
                         (row.transferred as f32 / row.total as f32).clamp(0.0, 1.0)
                     };
