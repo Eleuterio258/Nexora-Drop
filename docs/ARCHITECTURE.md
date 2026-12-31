@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-Nexora Drop transfers files between desktop and mobile devices on a local network or over the Internet. One Rust Core owns domain logic and transfer processing. Each platform has a UI and operating-system adapter appropriate to its runtime.
+Nexora Drop transfers files between desktop and mobile devices on a local network or over the Internet. One Rust Core owns domain logic and transfer processing. Each platform has a UI and an operating-system adapter appropriate to its runtime.
 
 ## Platform ownership
 
@@ -30,35 +30,40 @@ Nexora Drop transfers files between desktop and mobile devices on a local networ
 ## Shared Rust crates
 
 - `drop_core`: application facade and orchestration.
-- `transfer_engine`: transfer lifecycle and flow control.
+- `transfer_engine`: local transfer lifecycle and flow control.
+- `tcp_transport`: encrypted TCP file transfer for trusted LANs.
 - `chunk_manager`: bounded chunk streaming and integrity.
-- `crypto_engine`: cryptographic operations and key lifecycle.
+- `crypto_engine`: pairing-code key derivation, offer authentication and ChaCha20-Poly1305 chunk encryption.
 - `session_manager`: transfer state machine.
 - `protocol`: validated wire message types.
 - `discovery`: device discovery and pairing (planned).
-- `transport`: transport abstraction and platform adapters (planned).
+
+## LAN transport protocol
+
+1. Receiver binds a TCP socket on the configured LAN port and generates a random UUIDv4 pairing code (128 bits).
+2. Sender connects using the receiver's LAN address and pairing code.
+3. Sender sends a bounded JSON offer containing transfer ID, safe filename, size, chunk size and BLAKE3 digest. The offer is authenticated with a per-transfer key derived from the pairing code and random transfer ID.
+4. Receiver verifies the offer authentication before presenting it to the user.
+5. Receiver explicitly accepts or rejects the offer. Approval expires after a bounded timeout.
+6. Sender streams fixed-size chunks encrypted with ChaCha20-Poly1305. Chunk indices are included in the nonce and authenticated data; each transfer has its own derived key.
+7. Receiver decrypts into a temporary file, calculates BLAKE3 and compares it with the offered digest.
+8. Only after successful verification does the receiver create a collision-safe final filename and move the data into place.
+
+The LAN transport bounds offer size, file size, approval time and idle transfer time. It handles one receiver connection at a time in this MVP. File names are validated to prevent path traversal and platform-reserved names.
+
+## Security boundary
+
+- The pairing code is a temporary 128-bit random credential and must be shared out of band. The UI currently displays it as text; QR pairing will replace manual entry.
+- The offer is authenticated, and file payload blocks are encrypted/authenticated with ChaCha20-Poly1305.
+- The pairing code is never sent over the TCP connection.
+- File metadata in the offer is not encrypted in the current LAN protocol.
+- The current transport is intended for trusted private LANs, not direct public Internet exposure. Production deployment needs connection quotas, rate limits, replay/session policy, improved UX for code rotation, security review and denial-of-service protections.
+- Internet transfers will use a separate WebRTC DataChannel path, which has DTLS transport encryption and requires signaling plus ICE/STUN/TURN. Application-layer E2E protection may remain useful when relays are involved.
 
 ## Desktop MVP
 
-The initial native desktop shell uses egui/eframe and links directly to `drop_core`. It supports native drag-and-drop and BLAKE3 file inspection. The GUI is Rust-only. Network delivery, discovery, QR pairing and receiving files over a network remain future implementation tasks.
+The native desktop shell uses egui/eframe and links directly to `drop_core` and `tcp_transport`. It supports native drag-and-drop, BLAKE3 inspection, TCP sending, a listening receiver, temporary pairing code, explicit offer approval, encrypted chunk transfer and progress display.
 
-## Transfer pipeline
+## Current limitations
 
-1. Create a short-lived pairing session.
-2. Authenticate the peer and exchange ephemeral key material.
-3. Negotiate WebRTC DataChannel and direct connectivity using ICE/STUN.
-4. Use TURN only when direct connectivity fails or policy requires it.
-5. Stream bounded chunks with backpressure.
-6. Persist acknowledged chunk offsets for resumability.
-7. Verify chunk and final BLAKE3 digests.
-8. Atomically finalize the destination where platform APIs permit.
-
-## Security
-
-WebRTC DataChannel uses DTLS for transport encryption. Application-layer E2E encryption can add protection when traffic is relayed through TURN, but requires authenticated key exchange and authenticated peer identity. QR codes carry only short-lived pairing references and public handshake material, never long-term credentials.
-
-## Current MVP boundary
-
-Implemented: local file inspection, chunked local copy, BLAKE3 integrity, native Rust desktop shell and Flutter mobile bridge API scaffold.
-
-Not yet implemented: peer discovery, WebRTC, signaling, authenticated E2E key exchange, resumable network transfer, full receive workflow and production file permissions.
+Not yet implemented: automatic LAN discovery, QR pairing, cross-Internet transfer, TURN infrastructure, resume after interruption, multi-peer concurrency, mobile-to-desktop integration, web UI and production packaging.
