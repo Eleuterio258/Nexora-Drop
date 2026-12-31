@@ -4,6 +4,20 @@ use tcp_transport::{IncomingTransferOffer, TransferDirection, TransferEvent, DEF
 use tokio::{net::TcpListener, runtime::Runtime, sync::mpsc, task::JoinHandle};
 use uuid::Uuid;
 
+fn detect_lan_ipv4() -> Option<std::net::Ipv4Addr> {
+    // UDP connect selects the operating system's outbound interface without sending a packet.
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    match socket.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(address)
+            if !address.is_loopback() && !address.is_unspecified() =>
+        {
+            Some(address)
+        }
+        _ => None,
+    }
+}
+
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -428,8 +442,13 @@ impl DesktopApp {
         if self.receiver_listening {
             ui.colored_label(egui::Color32::LIGHT_GREEN, "Receptor activo");
             if let Some(address) = self.receiver_address {
-                ui.label(format!("Porta local: {address}"));
-                ui.label("Partilhe o IP local deste computador com o remetente.");
+                ui.label(format!("Socket de escuta: {address}"));
+            }
+            if let Some(address) = detect_lan_ipv4() {
+                ui.label("Endereço para partilhar com o remetente:");
+                ui.code(format!("{address}:{}", self.receive_port));
+            } else {
+                ui.label("Não foi possível detectar o IP LAN. Consulte as definições de rede do computador.");
             }
             if let Some(code) = &self.receiver_pairing_code {
                 ui.label("Código temporário de emparelhamento:");
