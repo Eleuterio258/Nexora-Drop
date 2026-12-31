@@ -26,15 +26,16 @@ apps/
   web/                      TypeScript + Vite PWA (planned)
 crates/
   drop_core/                Application facade and CLI
-  transfer_engine/          Transfer orchestration
+  transfer_engine/          Local transfer orchestration
+  tcp_transport/            Encrypted LAN transport over TCP
   chunk_manager/            Chunking and BLAKE3 integrity
-  crypto_engine/            Cryptographic primitives
+  crypto_engine/            Pairing key derivation and ChaCha20-Poly1305
   session_manager/          Transfer session state
   protocol/                 Wire protocol types
 packages/
   nexora_bridge/            flutter_rust_bridge API for mobile
 server/
-  signaling/                WebSocket signaling service (planned)
+  signaling/                Internet signaling service (planned)
   turn/                     TURN deployment configuration (planned)
 docs/                       Technical documentation
 ```
@@ -42,12 +43,15 @@ docs/                       Technical documentation
 ## Current implementation
 
 - Native Rust desktop shell with egui/eframe.
-- Desktop drag-and-drop file intake.
-- Shared Rust Core file inspection and BLAKE3 integrity calculation.
+- Desktop drag-and-drop file intake and file queue.
+- Rust Core file inspection and BLAKE3 integrity calculation.
+- **Encrypted LAN file transfer over TCP**, with temporary pairing code and explicit receiver approval.
+- Per-transfer key derivation and ChaCha20-Poly1305 authenticated encryption for each chunk.
+- Receiver-side BLAKE3 verification and collision-safe destination naming.
 - Rust CLI for local inspection and chunked local copy.
 - flutter_rust_bridge API surface and Flutter mobile UI scaffold.
 
-The current desktop MVP is a native shell and local file-integrity workflow. It does **not** yet provide network peer discovery, QR pairing, WebRTC transfer, resumable transfers or production-grade receive permissions.
+The LAN transport is an initial implementation for trusted local networks. It requires the sender to enter the receiver's IP address, TCP port and temporary pairing code. It does not yet provide automatic device discovery, QR pairing, Internet relay, transfer resume or a production-ready release pipeline.
 
 ## Requirements
 
@@ -71,7 +75,15 @@ From the repository root:
 cargo run -p nexora_drop_desktop
 ```
 
-Drag files into the Send screen, then select **Verificar BLAKE3** to run the shared Rust Core against the file.
+### LAN transfer walkthrough
+
+1. On the receiving computer, open **Receber** and activate the receiver.
+2. Share the receiver's LAN IP address and displayed temporary pairing code with the sender.
+3. On the sender, drag files into **Enviar**, enter the receiver address (for example, `192.168.1.20:45454`) and the pairing code.
+4. The receiver reviews the file offer and explicitly accepts or rejects it.
+5. Follow the progress under **Transferências**. The receiver verifies BLAKE3 before finalizing the file.
+
+Allow TCP port 45454 (or the configured port) through the receiving computer's firewall. Both computers must be able to reach each other over the local network. Do not expose this development listener directly to the public Internet.
 
 ## Build and test Rust
 
@@ -79,6 +91,7 @@ Drag files into the Send screen, then select **Verificar BLAKE3** to run the sha
 cargo fmt --all -- --check
 cargo check --workspace
 cargo test --workspace
+cargo run -p nexora_drop_desktop
 cargo run -p drop_core --bin nexora-drop -- inspect ./example.bin
 cargo run -p drop_core --bin nexora-drop -- copy ./example.bin ./received.bin
 ```
@@ -97,12 +110,14 @@ flutter run
 
 The Flutter application is for Android and iOS. Do not create or use Flutter Windows, macOS or Linux runners for Nexora Drop Desktop.
 
-## Security and networking roadmap
+## Security and networking notes
 
-- WebRTC DataChannel provides DTLS transport encryption.
-- Application-layer E2E encryption requires authenticated key exchange and peer identity.
-- QR pairing payloads must be short-lived and must not contain long-term secrets.
-- TURN relays traffic and can incur bandwidth costs.
-- Resume, backpressure, destination permissions, safe filename handling and interruption recovery are required before production.
+- LAN file contents are encrypted per chunk with ChaCha20-Poly1305. The transfer key is derived from a random 128-bit UUID pairing code and a unique transfer ID.
+- The offer is authenticated before the receiver displays it. The receiver must explicitly approve the offer.
+- BLAKE3 validates the completed file before it is saved under its final name.
+- Pairing codes are temporary session credentials. Do not reuse them outside the current trusted LAN session.
+- File metadata in the initial offer is visible on the LAN; file payload chunks are encrypted.
+- This TCP MVP is intended for trusted local networks. Internet transfer will use a separately designed WebRTC/DTLS path with signaling and STUN/TURN.
+- Resume, backpressure, connection quotas, rate limiting, automated discovery, QR pairing and security review are still required before production.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
