@@ -9,9 +9,7 @@ fn detect_lan_ipv4() -> Option<std::net::Ipv4Addr> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
     match socket.local_addr().ok()?.ip() {
-        std::net::IpAddr::V4(address)
-            if !address.is_loopback() && !address.is_unspecified() =>
-        {
+        std::net::IpAddr::V4(address) if !address.is_loopback() && !address.is_unspecified() => {
             Some(address)
         }
         _ => None,
