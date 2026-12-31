@@ -1,0 +1,15 @@
+[package]
+name = "drop_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+chunk_manager = { path = "../chunk_manager" }
+transfer_engine = { path = "../transfer_engine" }
+
+[[bin]]
+name = "nexora-drop"
+path = "src/main.rs"
