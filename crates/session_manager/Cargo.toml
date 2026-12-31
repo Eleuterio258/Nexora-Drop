@@ -1,0 +1,8 @@
+[package]
+name = "session_manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+uuid.workspace = true
