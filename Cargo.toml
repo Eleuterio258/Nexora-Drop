@@ -7,6 +7,7 @@ members = [
   "crates/crypto_engine",
   "crates/session_manager",
   "crates/transfer_engine",
+  "crates/tcp_transport",
   "crates/drop_core",
   "packages/nexora_bridge",
 ]
@@ -20,10 +21,13 @@ rust-version = "1.95"
 [workspace.dependencies]
 anyhow = "1"
 blake3 = "1"
+chacha20poly1305 = "0.10"
 clap = { version = "4", features = ["derive"] }
 eframe = "=0.38.1"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 flutter_rust_bridge = "=2.11.1"
