@@ -20,7 +20,9 @@ pub const DEFAULT_PORT: u16 = 45_454;
 pub const CHUNK_SIZE: usize = 256 * 1024;
 const MAX_HEADER_SIZE: u32 = 64 * 1024;
 const MAX_FILE_SIZE: u64 = 100 * 1024 * 1024 * 1024;
-const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);\nconst HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);\nconst TRANSFER_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+const TRANSFER_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransferDirection {
@@ -270,10 +272,15 @@ async fn receive_one(
     pairing_code: &str,
     events: &EventSender,
 ) -> Result<()> {
-    let header_len = timeout(HANDSHAKE_TIMEOUT, stream.read_u32())\n        .await\n        .context("tempo limite à espera do cabeçalho")?\n        .context("cabeçalho não recebido")?;
+    let header_len = timeout(HANDSHAKE_TIMEOUT, stream.read_u32())
+        .await
+        .context("tempo limite à espera do cabeçalho")?
+        .context("cabeçalho não recebido")?;
     ensure!(header_len > 0 && header_len <= MAX_HEADER_SIZE, "tamanho de cabeçalho inválido");
     let mut header = vec![0_u8; header_len as usize];
-    timeout(HANDSHAKE_TIMEOUT, stream.read_exact(&mut header))\n        .await\n        .context("tempo limite ao receber a oferta")??;
+    timeout(HANDSHAKE_TIMEOUT, stream.read_exact(&mut header))
+        .await
+        .context("tempo limite ao receber a oferta")??;
 
     let envelope: OfferEnvelope = serde_json::from_slice(&header).context("oferta inválida")?;
     validate_offer(&envelope.offer)?;
@@ -382,7 +389,10 @@ async fn receive_chunks(
         let plain_len = remaining.min(CHUNK_SIZE as u64) as usize;
         let cipher_len = plain_len + 16;
         let mut ciphertext = vec![0_u8; cipher_len];
-        timeout(TRANSFER_IDLE_TIMEOUT, stream.read_exact(&mut ciphertext))\n            .await\n            .context("a transferência ficou inactiva durante demasiado tempo")?\n            .context("ligação interrompida durante a recepção")?;
+        timeout(TRANSFER_IDLE_TIMEOUT, stream.read_exact(&mut ciphertext))
+            .await
+            .context("a transferência ficou inactiva durante demasiado tempo")?
+            .context("ligação interrompida durante a recepção")?;
 
         let plaintext = crypto_engine::decrypt_chunk(key, &offer.transfer_id, index, &ciphertext)
             .context("bloco não autenticado; possível adulteração")?;
